@@ -100,7 +100,7 @@ npx playwright show-report
 
 ## Long-running Processes
 
-Commands that never exit (dev server, watch modes) must be run **in background** in the Bash tool — otherwise the agent blocks indefinitely waiting for the process to return.
+Commands that never exit (dev server, watch modes) must be run **in background** using command execution — otherwise the agent blocks indefinitely waiting for the process to return.
 
 This applies to: `npm run dev`, `npm run start`, `npm run test:watch`, and any other persistent process. After starting the dev server in background, validate with `curl -I http://localhost:3001`.
 
@@ -272,6 +272,18 @@ Before declaring any task done in this subproject:
 - Compare against `components/ui/button.tsx` (canonical primitive) and `app/globals.css` (canonical token registry).
 - If a Figma value has no matching token, ADD the token to `app/globals.css` first, then consume it — do not inline a hex/px value.
 - If the design implies a missing shadcn primitive, install it via `npx shadcn@latest add <name>` rather than hand-rolling it.
+
+## Regras do projeto (leitura obrigatória)
+
+Antes de criar ou editar arquivos que correspondam aos padrões abaixo, leia o arquivo de regra indicado.
+
+| Padrão de arquivos | Arquivo de regra a ler antes de criar ou editar esses arquivos |
+|---|---|
+| `next-frontend/app/api/**/route.ts`<br>`next-frontend/lib/api/**/*.ts` | `.claude/rules/next-frontend-bff-api.md` |
+| `next-frontend/**/*.ts`<br>`next-frontend/**/*.tsx` | `.claude/rules/next-frontend-code-quality.md` |
+| `next-frontend/mocks/**`<br>`next-frontend/**/*.integration.test.ts`<br>`next-frontend/**/*.integration.test.tsx` | `.claude/rules/next-frontend-msw-mocks.md` |
+| `next-frontend/**/__tests__/**`<br>`next-frontend/tests/**`<br>`next-frontend/**/*.test.ts`<br>`next-frontend/**/*.test.tsx`<br>`next-frontend/**/*.integration.test.ts`<br>`next-frontend/**/*.integration.test.tsx`<br>`next-frontend/**/*.e2e-spec.ts` | `.claude/rules/next-frontend-testing.md` |
+| `next-frontend/components/**/*.tsx`<br>`next-frontend/app/**/*.tsx`<br>`next-frontend/app/**/*.css` | `.claude/rules/next-frontend-ui.md` |
 
 # Figma MCP Integration Rules — next-frontend
 

@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## Project Overview
 
@@ -105,3 +105,12 @@ Skip documentation lookup only for trivial operations such as:
 
 If a library is involved and there is uncertainty, documentation lookup is mandatory.
 If the documentation returned does not match the installed version, flag the discrepancy before proceeding.
+
+## Estrutura de IA (Codex)
+
+- Skills: `.agents/skills/`
+- Custom agents: `.codex/agents/`
+- Servidores MCP postgres e context7: `.codex/config.toml`
+- Regras do projeto: `.claude/rules/`, mantidas no lugar original; leia a regra aplicável antes de criar ou editar os arquivos correspondentes, conforme a tabela no AGENTS.md do subprojeto.
+
+O servidor MCP postgres demora para iniciar; numa conversa nova, se ele não estiver disponível, aguarde e tente de novo.

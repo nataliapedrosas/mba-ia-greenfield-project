@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## Environment Startup Verification
 
@@ -93,11 +93,11 @@ docker compose exec nestjs-api npm run test:e2e   # already configured
 
 Parallel execution causes FK violations, deadlocks, and cross-suite contamination because suites truncate or seed shared tables concurrently.
 
-During active development, run only the tests related to the file being changed (`npm test -- path/to/file.spec.ts`). Before declaring a task done, run the full suite — see the global `CLAUDE.md` → "Definition of Done (Technical)".
+During active development, run only the tests related to the file being changed (`npm test -- path/to/file.spec.ts`). Before declaring a task done, run the full suite — see the global `AGENTS.md` → "Definition of Done (Technical)".
 
 ## Long-running Processes
 
-Commands that never exit (dev server, watch modes) must be run in background in the Bash tool — otherwise the agent blocks indefinitely waiting for the process to return.
+Commands that never exit (dev server, watch modes) must be run in the background using command execution — otherwise the agent blocks indefinitely waiting for the process to return.
 
 This applies to: `start:dev`, `start:prod`, `test:watch`, and any other persistent process.
 
@@ -113,7 +113,26 @@ Choose the suffix by what the test really does, not by where the code under test
 
 A test that constructs a `TypeOrmModule.forRoot`, opens a connection, or hits the `db` service **must** be `*.integration-spec.ts`, never `*.spec.ts`. A test that boots the full Nest application and makes HTTP calls **must** be `*.e2e-spec.ts`.
 
-Conventions for **how to write** each kind of test (mocking patterns, AAA structure, override strategies for global guards, etc.) live in `.claude/rules/nestjs-testing.md` and load when you edit a test file.
+Conventions for **how to write** each kind of test (mocking patterns, AAA structure, override strategies for global guards, etc.) live in `.claude/rules/nestjs-testing.md`; read this file before creating or editing a test file.
+
+## Regras do projeto (leitura obrigatória)
+
+Antes de criar ou editar arquivos que correspondam aos padrões abaixo, leia o arquivo de regra indicado.
+
+| Padrão de arquivos | Arquivo de regra a ler antes de criar ou editar esses arquivos |
+|---|---|
+| `nestjs-project/src/auth/**` | `.claude/rules/auth-jwt.md` |
+| `nestjs-project/src/**/*.ts` | `.claude/rules/nestjs-common-conventions.md` |
+| `nestjs-project/**/*.controller.ts` | `.claude/rules/nestjs-controllers.md` |
+| `nestjs-project/**/*.dto.ts` | `.claude/rules/nestjs-dtos.md` |
+| `nestjs-project/**/*.entity.ts` | `.claude/rules/nestjs-entities.md` |
+| `nestjs-project/**/*.controller.ts`<br>`nestjs-project/**/*.guard.ts`<br>`nestjs-project/**/*.interceptor.ts`<br>`nestjs-project/**/*.pipe.ts`<br>`nestjs-project/**/*.filter.ts` | `.claude/rules/nestjs-layer-separation.md` |
+| `nestjs-project/src/**/*.module.ts` | `.claude/rules/nestjs-modules.md` |
+| `nestjs-project/**/*.service.ts` | `.claude/rules/nestjs-services.md` |
+| `nestjs-project/**/*.spec.ts`<br>`nestjs-project/**/*.integration-spec.ts`<br>`nestjs-project/**/*.e2e-spec.ts`<br>`nestjs-project/test/**` | `.claude/rules/nestjs-testing.md` |
+| `nestjs-project/**/migrations/**`<br>`nestjs-project/**/*data-source.ts` | `.claude/rules/typeorm-migrations.md` |
+| `nestjs-project/src/**/*.service.ts`<br>`nestjs-project/src/**/*.repository.ts` | `.claude/rules/typeorm-queries.md` |
+| `nestjs-project/src/**/*.ts`<br>`nestjs-project/test/**/*.ts` | `.claude/rules/typescript-strict.md` |
 
 ## Jest Configuration
 
