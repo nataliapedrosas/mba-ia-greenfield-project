@@ -1,0 +1,15 @@
+# Servidores MCP do projeto (equivalente ao .mcp.json do Claude Code)
+
+[mcp_servers.postgres]
+startup_timeout_sec = 120
+command = "cmd"
+args = [
+  "/c",
+  "npx",
+  "-y",
+  "@modelcontextprotocol/server-postgres",
+  "postgresql://streamtube:streamtube@localhost:5432/streamtube",
+]
+
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
