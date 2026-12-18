@@ -1,7 +1,6 @@
 ---
 name: research
 description: "Research technical options and generate a structured decisions document. Use whenever the user needs to explore alternatives, understand trade-offs, or define technical paths — whether for a project phase or an ad-hoc topic. Trigger phrases include: 'research options for phase X', 'research how to do Y', 'technical decisions for Z', 'what are the options for...', 'explore alternatives for...', 'research the phase', 'investigate options for parallel DB testing', or any mention of exploring alternatives, trade-offs, or technical choices before planning or implementing."
-disable-model-invocation: true
 ---
 
 # Research
@@ -37,7 +36,7 @@ The mode affects context gathering and output metadata. The **capability gate** 
    - **Phase mode:** read the target phase's description, capabilities, and the defined stack. The phase capabilities are the primary scope definition.
    - **Ad-hoc mode:** read only the **Stack** and **General Architecture** sections. These constrain which technologies are in play. The phase list may help identify whether the topic overlaps with a planned phase — if it does, record the overlap in the YAML frontmatter's `related_phases` field (see Output structure).
 2. **`docs/decisions/`** — canonical source of prior technical decisions. These are hard constraints — do not reopen decisions already made, regardless of mode. In ad-hoc mode, read only decisions relevant to the topic area (not all files).
-3. **`docs/phases/`** and **`docs/tasks/`** — already planned phases and tasks. Read for format and naming consistency reference only, not as a source of technical decisions. In ad-hoc mode, scan for overlap with the research topic — if a phase or task already covers the area, note it.
+3. **`docs/phases/`** and **`docs/tasks/`** — already planned phases and tasks. read for format and naming consistency reference only, not as a source of technical decisions. In ad-hoc mode, scan for overlap with the research topic — if a phase or task already covers the area, note it.
 4. **User's scope description** _(ad-hoc mode only)_ — the primary input. Extract: what question needs answering, which modules/layers/areas are affected, what constraints exist.
 5. **Current code** _(when the topic relates to existing code)_ — if the research concerns a bug, refactoring, or improvement to existing code, read the relevant source files to understand the current implementation. More common in ad-hoc mode.
 
@@ -53,7 +52,7 @@ Before identifying decisions, determine what the scope spans — along two indep
 
 1. `docs/project-plan.md`'s `### Subprojects` section, if present.
 2. The repo root directory listing (subproject dirs are typically at the root, named after their stack/framework).
-3. **If the role-to-directory mapping is still ambiguous** (e.g., multiple candidates for "backend", or unclear which dir is "frontend"), ask the user via `AskUserQuestion` before proceeding. Do not guess.
+3. **If the role-to-directory mapping is still ambiguous** (e.g., multiple candidates for "backend", or unclear which dir is "frontend"), ask the user via `pergunte ao usuário e espere a resposta` before proceeding. Do not guess.
 
 **Dimension 2 — Repository-transversal concerns:** independent of which subprojects are in play, decide whether the scope also touches monorepo tooling, Docker Compose structure, CI/CD, lint/format config, git hooks, shared TS config, or env management. If yes, the **Repo-wide / Infra & Tooling** category (see below) comes into play.
 
@@ -69,7 +68,7 @@ Not every scope needs a formal research document. Use this checklist:
 - Do you have a **real doubt** about which path to take?
 
 If the answer is no to all:
-- **Phase mode:** skipping is only valid when **every** capability bullet of the target phase can be mapped to either (i) a TD already decided in a prior phase and recorded in `docs/decisions/`, or (ii) a canonical stack pattern explicitly documented in `docs/decisions/` or `{subproject}/CLAUDE.md`. Before proposing the skip, produce the mapping in writing — one line per capability → source — and present it to the user. If a single capability is unmapped, proceed with research; "no real doubts" without a documented mapping is not a valid skip.
+- **Phase mode:** skipping is only valid when **every** capability bullet of the target phase can be mapped to either (i) a TD already decided in a prior phase and recorded in `docs/decisions/`, or (ii) a canonical stack pattern explicitly documented in `docs/decisions/` or `{subproject}/AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)`. Before proposing the skip, produce the mapping in writing — one line per capability → source — and present it to the user. If a single capability is unmapped, proceed with research; "no real doubts" without a documented mapping is not a valid skip.
 - **Ad-hoc mode:** tell the user there are no meaningful alternatives to research — the answer is straightforward and does not warrant a decisions document.
 
 ## What counts as a Technical Decision (and what doesn't)
@@ -84,7 +83,7 @@ Apply this test before writing any TD:
 **Drop the TD candidate when (d) holds AND (a) does not.** Examples to drop:
 
 - Export form of a file (`export default` vs `export const`) — typeorm convention.
-- Glob patterns for framework discovery (`*.entity.ts`, `*.migration.ts`) — framework docs.
+- list patterns for framework discovery (`*.entity.ts`, `*.migration.ts`) — framework docs.
 - Directory names following stack conventions (`src/database/seeds/`) — stack idiom.
 - npm script names (`migration:generate`, `seed`) — CLI tool convention.
 - Framework module options with established defaults (`ConfigModule.isGlobal`, `TypeOrmModule.synchronize`).
@@ -103,7 +102,7 @@ A TD that fails this test is extrapolation. Drop it — the implementer will res
 
 ## How to identify technical decisions
 
-Read each element of the defined scope — phase capabilities from `docs/project-plan.md` in phase mode, or the problem/question described by the user in ad-hoc mode — and ask: "is there more than one reasonable way to implement this with the project's stack?" If yes, it is a technical decision.
+read each element of the defined scope — phase capabilities from `docs/project-plan.md` in phase mode, or the problem/question described by the user in ad-hoc mode — and ask: "is there more than one reasonable way to implement this with the project's stack?" If yes, it is a technical decision.
 
 Technical decisions appear in recurring categories:
 
@@ -241,7 +240,7 @@ _Subprojects in scope:_
 - `<subproject-A>/` — {one-line note on this subproject's role in the document, or an explicit "no open decision" justification, e.g., "already initialized; receives config/migrations/seeds"}
 - `<subproject-B>/` — {one-line note, or explicit justification such as "Frontend deferred to Fase 02+ — no TD in this document"}
 
-(Substitute `<subproject-X>` with the actual subproject directory names — resolved per the same hierarchy used elsewhere in this skill: read project layout → cross-reference `docs/project-plan.md` § Subprojects → ask user via `AskUserQuestion` if ambiguous.)
+(Substitute `<subproject-X>` with the actual subproject directory names — resolved per the same hierarchy used elsewhere in this skill: read project layout → cross-reference `docs/project-plan.md` § Subprojects → ask user via `pergunte ao usuário e espere a resposta` if ambiguous.)
 
 ---
 
@@ -400,7 +399,7 @@ Good: "Zustand is sufficient because the identified client state is limited to t
 - Aggregate capability coverage (every phase bullet → some TD) is **not** written in this document. `plan-context` builds it by aggregating all documents where the phase appears in `related_phases`. Individual documents only need per-TD `Capability:` fields.
 - In ad-hoc mode with `related_phases: []` (purely global), TDs use `Trigger:` instead of `Capability:`. Organize the document around the user's question, not around phase capabilities.
 - External references to a TD use the form `{slug}/TD-NN`, where `{slug}` is the descriptive-slug portion of the filename (after `technical-decisions-`) and `NN` is the TD's local number. Within a single document, keep the local `TD-NN` numbering — the `{slug}/` prefix is added only in references written in other documents or in pipeline artifacts.
-- **Superseded TDs** are marked by `plan-resolve` with an HTML comment `<!-- status: superseded-by: {slug}/TD-NN -->` placed immediately after the TD heading. Do not write this marker manually during research — it is owned by the resolve stage and injected when a later decision replaces an earlier one. Downstream readers (the `decisions-reader` subagent used by `plan-context` and `plan-validate`) surface the marker in their output so consumers can exclude superseded TDs from active enumeration while still auditing history.
+- **Superseded TDs** are marked by `plan-resolve` with an HTML comment `<!-- status: superseded-by: {slug}/TD-NN -->` placed immediately after the TD heading. Do not write this marker manually during research — it is owned by the resolve stage and injected when a later decision replaces an earlier one. Downstream readers (the `decisions-reader` custom agent used by `plan-context` and `plan-validate`) surface the marker in their output so consumers can exclude superseded TDs from active enumeration while still auditing history.
 - **`**Scope:**` field is required** — downstream `/plan-build` filters Technical Specifications subsections by this field (Backend / Frontend / Cross-layer / Repo-wide). Never omit it in new TDs. `plan-validate` IC-N check also depends on this field to detect orphan Frontend TDs in backend-only phases (Check 1 / Scope-Subsection orphan in `plan-validate/SKILL.md`).
 - **Shared-types TD naming convention (per Decisão #29 detection heuristic).** When creating a TD that covers FE↔BE contract sync strategy (shared types, codegen, OpenAPI, schema sharing, gRPC/protobuf, manual-transcription-accepted, etc.), include at least one keyword from the detection list in the TD heading (`## TD-NN: [Decision name]`) OR the first 500 chars of `**Recommendation:**` prose: `contract | shape | schema | sync | shared types | codegen | type generation | DTO | OpenAPI | protobuf | swagger | grpc | interface-sharing`. Keywords are case-insensitive. Without a keyword match, `plan-validate`'s MD-N shared-types sub-type will **fail to detect the TD as covering the concern** → false MD-N fires on subsequent phases → user is prompted to create another TD redundantly. This is not a semantic judgment (keywords don't mandate content) — it's a **naming convention** that keeps the pipeline's heuristic aligned with the researcher's intent. Scope of the TD should be `Cross-layer` or `Repo-wide` (the two Scopes the heuristic filters by).
 
@@ -418,7 +417,7 @@ The slug is a short, descriptive kebab-case name derived from the research topic
 
 **Slug collision:** handling depends on whether the collision is with a sibling slice of the same phase or with any other doc:
 
-- **Collision with a phase-scope doc of the same NN** (slicing case — the existing doc has `scope_type: phase` and `related_phases: [NN]` matching the target phase) → do NOT auto-suffix. Use `AskUserQuestion` with two options: (a) edit the existing slice (open it and add TDs there); (b) create a new slice with a distinct slug provided by the user. This preserves the slicing model's explicitness — a new slice is a conscious choice, not an accidental suffix.
+- **Collision with a phase-scope doc of the same NN** (slicing case — the existing doc has `scope_type: phase` and `related_phases: [NN]` matching the target phase) → do NOT auto-suffix. Use `pergunte ao usuário e espere a resposta` with two options: (a) edit the existing slice (open it and add TDs there); (b) create a new slice with a distinct slug provided by the user. This preserves the slicing model's explicitness — a new slice is a conscious choice, not an accidental suffix.
 - **Collision with any other doc** (ad-hoc, or phase-scope of a different NN) → keep the current auto-suffix behavior (e.g., `technical-decisions-auth-session-storage.md`). Do not overwrite existing decisions documents. This preserves UX for non-slicing users.
 
 After the user fills in the decisions, this document serves as input for `plan-context`, or stands alone as a reference.
@@ -430,5 +429,5 @@ When this skill finishes generating the decisions doc, the next-step instruction
 - **Recommend `/plan-context <slug>` (NEVER `/plan-resolve`) as the first command.** The pipeline order is `plan-context → plan-validate → plan-resolve`; each stage requires the artifact produced by the previous one (`plan-resolve` aborts with "validation.md not found" if invoked directly; `plan-validate` aborts without `context.md`). Skipping ahead to `/plan-resolve` is always wrong.
 - **The `<slug>` is the slug of the freshly-written doc**, not the slug of any prior/superseded doc, not a phase number, not a task slug from another scope. For phase-scope docs (`scope_type: phase`), the equivalent is the phase number `NN` shortcut. For ad-hoc docs with `related_phases: [NN, ...]`, either the doc's slug or any of the listed phase numbers works (both resolve to the same scope downstream).
 - **Orphan ad-hoc docs (`related_phases: []`) ARE supported by the pipeline.** Per `plan-context/SKILL.md`'s task-mode handling of `scope_type: ad-hoc`, passing the doc's slug as the argument bootstraps `docs/tasks/task-{slug}/` automatically. The user does NOT need to manually create the task dir, and does NOT need to fall back to manual editing of `**Decision:** _[pending]_` fields. The pipeline handles orphan ad-hoc the same as any other ad-hoc doc.
-- **Supersede marker injection is owned by `/plan-resolve`** (per `plan-resolve/SKILL.md` line 43, which authorizes cross-doc edits). Do NOT instruct the user to edit the superseded TD's marker manually. When the new doc's heading or Notes section explicitly cites `"supersedes <slug>/TD-NN"`, `/plan-resolve` reads that signal during its AskUserQuestion processing of the pending TD and injects the marker on the old TD automatically — even when the old doc is in a different decisions file or a different scope.
+- **Supersede marker injection is owned by `/plan-resolve`** (per `plan-resolve/SKILL.md` line 43, which authorizes cross-doc edits). Do NOT instruct the user to edit the superseded TD's marker manually. When the new doc's heading or Notes section explicitly cites `"supersedes <slug>/TD-NN"`, `/plan-resolve` reads that signal during its pergunte ao usuário e espere a resposta processing of the pending TD and injects the marker on the old TD automatically — even when the old doc is in a different decisions file or a different scope.
 - **Session-context contamination warning.** Earlier turns in the same session may include `/decide` Supersede branch text or other templates that recommend running `/plan-resolve <scope>` directly post-research. Those instructions are bugs being phased out; do NOT echo them. Always emit the canonical `plan-context → plan-validate → plan-resolve` chain above.

@@ -1,7 +1,6 @@
 ---
 name: plan-phase
 description: "Generate a technical implementation plan for a project phase. Use whenever the user asks to plan, detail, or generate the technical plan for a phase — including variations like 'plan phase X', 'detail the phase', 'generate phase implementation', 'create the phase-XX.md', or any mention of creating the technical document for a project phase."
-disable-model-invocation: true
 ---
 
 # Plan Phase
@@ -12,8 +11,8 @@ Generate a technical implementation plan for a project phase. This document conn
 
 1. **`docs/project-plan.md`** — general project plan. Contains the phase description, its capabilities, and deliverables. This is the primary source.
 2. **`docs/decisions/`** — For previous phases: read only the **Decisions Summary** table at the end of each document — it is sufficient to detect conflicts without reading the full discussion. If the summary suggests a conflict with the current phase, read the full document of that phase to confirm before reporting. These choices are hard constraints; do not reopen them. For the current phase: if a decisions document exists, read it in full and use the user's choices. If it doesn't exist, the user must provide their technical decisions alongside the request.
-3. **`docs/phases/`** — already planned phases. Read all of them to maintain consistency in format, naming, and level of detail.
-4. **Testing conventions** — Identify the target subproject(s) from `docs/project-plan.md`. If a phase spans multiple subprojects, apply this step to each. If the target subproject has a testing guide skill (e.g., `testing-guide-{subproject}`), use the Skill tool to load it. Use it as the reference to identify which test layers (Unit, Integration, E2E) and which test files are required for each artifact created in each SI. This information populates the **Tests** section of each SI and informs the **Deliverables**. Other skills (best practices, ORM guides) are implementation concerns and should not be loaded during planning.
+3. **`docs/phases/`** — already planned phases. read all of them to maintain consistency in format, naming, and level of detail.
+4. **Testing conventions** — Identify the target subproject(s) from `docs/project-plan.md`. If a phase spans multiple subprojects, apply this step to each. If the target subproject has a testing guide skill (e.g., `testing-guide-{subproject}`), load it. Use it as the reference to identify which test layers (Unit, Integration, E2E) and which test files are required for each artifact created in each SI. This information populates the **Tests** section of each SI and informs the **Deliverables**. Other skills (best practices, ORM guides) are implementation concerns and should not be loaded during planning.
 
 If the user has not provided technical decisions and no decisions document exists, ask before generating. Technical decisions are the user's responsibility, not the agent's. Examples: authentication strategy, specific libs, storage patterns, upload limits, accepted formats.
 
@@ -241,7 +240,7 @@ Each SI that creates testable artifacts has a **Tests** section (table format) l
 
 1. **List the artifacts** created in the SI (entities, services, modules, controllers, middleware, DTOs, and any other artifact types defined by the subproject's testing guide).
 2. **For each artifact**, consult the testing guide to determine which test layers are required. If the subproject has no testing guide, insert a `[DECIDE: testing layers for <artifact> — unit only | unit + integration | unit + integration + e2e]` marker (see drafting marker convention) and continue; do not invent layer requirements.
-3. **Write one row per test file** with: file name, layer, and what the test verifies (brief — not full test names).
+3. **write one row per test file** with: file name, layer, and what the test verifies (brief — not full test names).
 
 ### Format
 
@@ -293,7 +292,7 @@ Example: `POST /auth/login with a non-existent email returns 401 with INVALID_CR
 
 ### Step-by-step: deriving ACs from an SI
 
-1. **Start with the happy path.** Read the SI's technical actions end-to-end. Write one AC describing the successful outcome an external observer would see (HTTP response, email received, record created).
+1. **Start with the happy path.** read the SI's technical actions end-to-end. write one AC describing the successful outcome an external observer would see (HTTP response, email received, record created).
 2. **Walk each branching point.** For every conditional in the technical actions (uniqueness check, permission check, token validation, confirmation status), write one AC for the failure branch. Use the error code from the Error Catalog.
 3. **Check for side effects.** If the SI sends an email, publishes an event, or enqueues a job, write one AC for each side effect. Describe what is observable — not the internal mechanism.
 4. **Check for security boundaries.** If the SI handles credentials, tokens, or user-identifying data, write one AC ensuring the system does not leak information.
@@ -359,18 +358,18 @@ Before finalizing, verify each criterion passes:
 
 ## How to draft the plan file
 
-Write the plan file incrementally, not in a single large write. This bounds each tool call, makes review easier, and avoids hitting output size limits.
+write the plan file incrementally, not in a single large write. This bounds each tool call, makes review easier, and avoids hitting output size limits.
 
 **Recommended order:**
 
-1. **Before creating the file**, dispatch Context7 lookups in parallel for every library mentioned in the decisions document (see `## Research during planning` above). **Then create the file** with the header, Objective, and a placeholder `## Step Implementations` heading (single `Write` call).
-2. **Append SIs one at a time** — use `Edit` to insert each SI (Description, Technical actions, Tests, Dependencies, Acceptance criteria) after the last SI. Finalize each SI's acceptance criteria using the AC validation checklist (see `### Validation checklist` under "How to write Acceptance Criteria") before moving on.
+1. **Before creating the file**, dispatch Context7 lookups in parallel for every library mentioned in the decisions document (see `## Research during planning` above). **Then create the file** with the header, Objective, and a placeholder `## Step Implementations` heading (single write call).
+2. **Append SIs one at a time** — use edit to insert each SI (Description, Technical actions, Tests, Dependencies, Acceptance criteria) after the last SI. Finalize each SI's acceptance criteria using the AC validation checklist (see `### Validation checklist` under "How to write Acceptance Criteria") before moving on.
 3. **Append Technical Specifications** after all SIs are written — one subsection at a time (Data Model → API Contracts → Authorization Matrix → Error Catalog → Events/Messages). Include only applicable subsections.
 4. **Append Dependency Map and Deliverables** last.
 
-**Why incremental:** a single `Write` call with the full plan can exceed practical output limits when the phase has many SIs, extensive API contracts, or a large error catalog. Incremental writes also let you capture ambiguities as inline markers without breaking the drafting flow (see marker convention below).
+**Why incremental:** a single write call with the full plan can exceed practical output limits when the phase has many SIs, extensive API contracts, or a large error catalog. Incremental writes also let you capture ambiguities as inline markers without breaking the drafting flow (see marker convention below).
 
-**Handling unresolved ambiguities during drafting:** If you reach a point where a decision is missing and was not caught during Validation, insert an inline marker `[DECIDE: option A | option B — brief context]` in the draft and continue. When the draft is complete, present all markers to the user via `AskUserQuestion` (one question per marker). `AskUserQuestion` accepts up to 4 questions per call, so if there are ≤4 markers use a single call; if there are more, issue sequential calls of up to 4 questions each until all markers are resolved. Apply the answers with targeted `Edit` calls. This avoids breaking the drafting flow with mid-stream questions.
+**Handling unresolved ambiguities during drafting:** If you reach a point where a decision is missing and was not caught during Validation, insert an inline marker `[DECIDE: option A | option B — brief context]` in the draft and continue. When the draft is complete, present all markers to the user via `pergunte ao usuário e espere a resposta` (one question per marker). ask up to 4 questions at once, then wait for the user’s response, so if there are ≤4 markers use a single call; if there are more, issue sequential calls of up to 4 questions each until all markers are resolved. Apply the answers with targeted edit calls. This avoids breaking the drafting flow with mid-stream questions.
 
 ## REST Conventions for API Contracts
 

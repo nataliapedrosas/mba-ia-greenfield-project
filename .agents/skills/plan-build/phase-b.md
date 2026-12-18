@@ -1,10 +1,10 @@
 # Plan Pipeline — Stage 4: Build → Phase B (SIs + Dependency Map + Deliverables)
 
-This file is loaded by `.claude/skills/plan-build/SKILL.md` after Gate 10 dispatches a resume (case 2: both required sentinelas present), OR after Phase A's A5 pause when the user picks "Continue now". Read SKILL.md for preflight gates, dispatcher rules, hard rules, output contract, and rerun semantics — they apply to every phase.
+This file is loaded by `.agents/skills/plan-build/SKILL.md` after Gate 10 dispatches a resume (case 2: both required sentinelas present), OR after Phase A's A5 pause when the user picks "Continue now". read SKILL.md for preflight gates, dispatcher rules, hard rules, output contract, and rerun semantics — they apply to every phase.
 
 Phase B runs in two scenarios with **different B1 cost profiles**:
 
-- **Same-session continuation** — user picked "Continue now" in A5. `context.md` was fully read at A1 in the same conversation, and each Tech Spec subsection was emitted as an `Edit` `new_string` argument during A4 → both are present in the message log. **B1 is a no-op**; the model proceeds directly to B2 with the inherited working memory.
+- **Same-session continuation** — user picked "Continue now" in A5. `context.md` was fully read at A1 in the same conversation, and each Tech Spec subsection was emitted as an edit `new_string` argument during A4 → both are present in the message log. **B1 is a no-op**; the model proceeds directly to B2 with the inherited working memory.
 - **New-session resume** — Gate 10 detected the sentinelas; the model entered Phase B fresh with no Phase A working memory. **B1(a) and B1(b) are both mandatory.**
 
 ## B1. Load Phase B inputs (only on new-session resume)
@@ -13,7 +13,7 @@ Skip this entire step in same-session continuation. On new-session resume, run b
 
 (a) **`{target_dir}/context.md`** — single full read. Loads `## Decisions Detail` and `## Inherited Decisions Detail` (B4's TD lookups), the scope sections (`## Capability Coverage` + capability bullets in phase mode; `## Scope` prose in task mode — B2's decomposition), the `**Affected subprojects:**` field within `## Scope` (B6's Deliverables command parameterization), and `## Testing Requirements` (per-subproject test command hints for B6).
 
-(b) **`## Technical Specifications` from `{target_path}`** — bounded read of the section Phase A wrote. Locate via `Grep -n '^## Technical Specifications$\|^## Dependency Map$' {target_path}` to get the start and end line numbers (Dep Map heading always sits immediately after Tech Specs, even when its body is still the sentinela). `Read` the line range between them. This loads the materialized Data Model entities, API Contracts endpoints + request/response shapes, Authorization Matrix rows, Error Catalog `errorCode`s, Events/Messages payloads, and (when present) UI Contracts per screen + Traceability Matrix.
+(b) **`## Technical Specifications` from `{target_path}`** — bounded read of the section Phase A wrote. Locate via `search with line numbers '^## Technical Specifications$\|^## Dependency Map$' {target_path}` to get the start and end line numbers (Dep Map heading always sits immediately after Tech Specs, even when its body is still the sentinela). read the line range between them. This loads the materialized Data Model entities, API Contracts endpoints + request/response shapes, Authorization Matrix rows, Error Catalog `errorCode`s, Events/Messages payloads, and (when present) UI Contracts per screen + Traceability Matrix.
 
 The Tech Specs from (b) are the **canonical concrete surface** for B2 and B4 — A's normalization of raw TDs into final field names, route shapes, error codes, and auth rules. B does not re-derive that translation.
 
@@ -40,8 +40,8 @@ SI order is dependency order (roots first, dependents later). A no-op "Foundatio
 **SI decomposition augmented for UI scope (Decisões #32/#33):**
 
 - **Backend-only SIs** — existing granularity (entity, service, controller). ≤5 Technical actions per SI. Cross-ref numbering scheme below.
-- **Frontend screen SIs** — by default **split into 3 SIs per screen**: `SI-NN.X.0` (drift audit, 1 action — emits `frontend-drift-report.md` per the schema at `.claude/skills/plan-build/references/frontend-drift-report-schema.md`) + `SI-NN.Xa` (visual shell, ≤2 actions: apply drift decisions + figma plugin invocation, per Decisão #32) + `SI-NN.Xb` (lógica & wiring, ≤5 actions). Pure presentational screens skip `SI-NN.Xb` per Decisão #33 criteria but still receive `SI-NN.X.0` + `SI-NN.Xa` (the audit precedes every visual shell — see "Conditional skip of SI-Xb" inside `templates/screen-si.md`).
-- **Frontend Runtime SIs** — flat `SI-NN.X` (no letter suffix, no dotted suffix), one per `#### {td-slug}/TD-NN — {topic}` subsection in `### Frontend Runtime`. Each subsection produces ≥1 SI: 1 Setup SI (provider/root config/lib install) + N Migration SIs (1 per row in the subsection's Migração table) + 1 optional Verification SI (when Verificação requires testing not covered by Setup/Migration). Discriminator vs backend SIs: the SI's Technical actions reference the `### Frontend Runtime → ####` subsection, NOT the backend subsections. Both backend SIs and Frontend Runtime SIs use plain `SI-NN.X` shape (no letter suffix). The conditional-skip rule for `SI-Xb` (Decisão #33) does NOT apply to Frontend Runtime SIs — they are always plain SIs by construction. Read `.claude/skills/plan-build/templates/frontend-runtime-si.md` for the Setup/Migration/Verification template + canonical Dependency contract.
+- **Frontend screen SIs** — by default **split into 3 SIs per screen**: `SI-NN.X.0` (drift audit, 1 action — emits `frontend-drift-report.md` per the schema at `.agents/skills/plan-build/references/frontend-drift-report-schema.md`) + `SI-NN.Xa` (visual shell, ≤2 actions: apply drift decisions + figma plugin invocation, per Decisão #32) + `SI-NN.Xb` (lógica & wiring, ≤5 actions). Pure presentational screens skip `SI-NN.Xb` per Decisão #33 criteria but still receive `SI-NN.X.0` + `SI-NN.Xa` (the audit precedes every visual shell — see "Conditional skip of SI-Xb" inside `templates/screen-si.md`).
+- **Frontend Runtime SIs** — flat `SI-NN.X` (no letter suffix, no dotted suffix), one per `#### {td-slug}/TD-NN — {topic}` subsection in `### Frontend Runtime`. Each subsection produces ≥1 SI: 1 Setup SI (provider/root config/lib install) + N Migration SIs (1 per row in the subsection's Migração table) + 1 optional Verification SI (when Verificação requires testing not covered by Setup/Migration). Discriminator vs backend SIs: the SI's Technical actions reference the `### Frontend Runtime → ####` subsection, NOT the backend subsections. Both backend SIs and Frontend Runtime SIs use plain `SI-NN.X` shape (no letter suffix). The conditional-skip rule for `SI-Xb` (Decisão #33) does NOT apply to Frontend Runtime SIs — they are always plain SIs by construction. read `.agents/skills/plan-build/templates/frontend-runtime-si.md` for the Setup/Migration/Verification template + canonical Dependency contract.
 - **Cross-layer SIs** — 1 per end-to-end flow where backend and frontend must be implemented together (rare — usually prefer split backend SI + dependent SI-Xb). Title example: `SI-NN.8 — Fluxo de upload (cross-layer)`.
 
 **Numbering convention (CRITICAL — Decisão #34 Round 7 fix):**
@@ -50,7 +50,7 @@ SI order is dependency order (roots first, dependents later). A no-op "Foundatio
 |----------|--------|---------|
 | `SI-NN.X` | Integer SI — default decomposition (backend OR Frontend Runtime — discriminator is the subsection referenced in Technical actions, not the naming) | `SI-03.5` (backend OR Frontend Runtime) |
 | `SI-NN.Xa` / `SI-NN.Xb` | FE screen split (Decisão #32) | `SI-03.5a` (visual), `SI-03.5b` (logic) |
-| `SI-NN.X.0` | Drift audit (precedes `SI-NN.Xa`; emits `frontend-drift-report.md` per the schema at `.claude/skills/plan-build/references/frontend-drift-report-schema.md`) | `SI-02.7.0` (audit signup screen), `SI-02.8.0` (audit login screen) |
+| `SI-NN.X.0` | Drift audit (precedes `SI-NN.Xa`; emits `frontend-drift-report.md` per the schema at `.agents/skills/plan-build/references/frontend-drift-report-schema.md`) | `SI-02.7.0` (audit signup screen), `SI-02.8.0` (audit login screen) |
 | `SI-NN.X.k` (k ≥ 1) | BE auto-split (Decisão #34) | `SI-03.2.1` (Infra), `SI-03.2.2` (behavior) |
 | `SI-NN.0.k` (k ≥ 1) | Bootstrap SI (synthesis from `<path> (new)` markers — pre-FR, pre-screen) | `SI-02.0.1` (install), `SI-02.0.2` (Test batch) |
 
@@ -88,7 +88,7 @@ Build the set of all current-scope libraries cited by any SI.
 
 **If the set is empty** (guaranteed when `library_refs_required` is `false`, always true in task-sem-research, possible elsewhere when no SI cites a current-scope lib), skip the coverage check entirely and proceed to B3 — do not grep `library-refs.md`.
 
-Otherwise, `Grep -n '^### ' {target_dir}/library-refs.md` to list every cached library heading. If any cited current-scope library has no matching `### {lib-name}` heading in library-refs.md, return:
+Otherwise, `search with line numbers '^### ' {target_dir}/library-refs.md` to list every cached library heading. If any cited current-scope library has no matching `### {lib-name}` heading in library-refs.md, return:
 
 `"FAILED at step-1-coverage. Written so far: scaffold + Technical Specifications. Error: {SI-id} cites library <Y> which is not in library-refs.md. Next: run /plan-resolve <arg> to backfill the library cache before retrying the build."`
 
@@ -104,7 +104,7 @@ After B2.5 passes (or is skipped when `library_refs_required` is `false`), and b
 
 The `**Reused DS components:**` lines are already in working memory:
 
-- **Same-session continuation** — Phase A's A4(c) emitted them as Edit `new_string` arguments while rendering UI Contracts; rows persist in the message log.
+- **Same-session continuation** — Phase A's A4(c) emitted them as edit `new_string` arguments while rendering UI Contracts; rows persist in the message log.
 - **New-session resume** — B1(b) read `## Technical Specifications` from the artifact, which includes the `**Reused DS components:**` lines verbatim per screen (the `templates/tech-specs/ui-contracts.md` Field derivation invariant guarantees the `(new)` suffix is preserved byte-verbatim from the inventory, along with the Notes column).
 
 Sweep every `**Reused DS components:**` bullet across all `#### Screen:` subsections. For each bullet match the line shape:
@@ -349,7 +349,7 @@ Bootstrap SIs are not screen-wiring, not controller wiring, and not cross-layer 
 
 ## B3. Detect overflow + apply auto-split (in memory)
 
-For every SI drafted in B2, run **overflow detection** before any Edit. Three caps checked per SI:
+For every SI drafted in B2, run **overflow detection** before any edit. Three caps checked per SI:
 
 - Technical actions ≤5 (hard rule).
 - Test files ≤5.
@@ -366,9 +366,9 @@ If an SI cannot be split per the layer-specific heuristics, emit the **FAILED fa
 
 ## B4. Append SIs one at a time (no lookback) — replace SIs sentinela
 
-**Invariant — one SI per `Edit`; never bundle.** Even in same-session continuation where the message log carries all SI bodies, dispatch one `Edit` per SI. Per-SI iteration is the only mechanism that forces anchor re-evaluation on each step; bundling N SIs into a single `Edit` hides anchor drift until N-1 SIs are already in the wrong place. "Append SIs one at a time" in this heading is a hard rule, not a stylistic preference. Token-saving via batched Edits is explicitly NOT a justification — the cost of recovering from a misplaced batch (file rewrite via Python, manual section move) dwarfs the savings.
+**Invariant — one SI per edit; never bundle.** Even in same-session continuation where the message log carries all SI bodies, dispatch one edit per SI. Per-SI iteration is the only mechanism that forces anchor re-evaluation on each step; bundling N SIs into a single edit hides anchor drift until N-1 SIs are already in the wrong place. "Append SIs one at a time" in this heading is a hard rule, not a stylistic preference. Token-saving via batched Edits is explicitly NOT a justification — the cost of recovering from a misplaced batch (file rewrite via Python, manual section move) dwarfs the savings.
 
-For the **first** SI, `Edit` the SIs sentinela block:
+For the **first** SI, edit the SIs sentinela block:
 
 - `old_string`:
   ```
@@ -391,29 +391,29 @@ For the **first** SI, `Edit` the SIs sentinela block:
 
   `{first-SI-id}` is the id of the first SI in the in-memory list (after B2.6's prepend). Common shapes: `SI-NN.0.1` when bootstrap SIs were synthesized; `SI-NN.1` otherwise. Do NOT hardcode the literal `SI-NN.1` — the prepend invariant from B2.6 Step 6 places `SI-NN.0.k` blocks first when bootstrap is non-empty.
 
-For each subsequent SI, the bare `---\n` at the end of the previous SI is **not unique** in the file (the same separator appears between every SI and between every top-level section). The Edit must use a longer `old_string` that anchors on what comes after the previous SI. Two equivalent shapes:
+For each subsequent SI, the bare `---\r\n` at the end of the previous SI is **not unique** in the file (the same separator appears between every SI and between every top-level section). The edit must use a longer `old_string` that anchors on what comes after the previous SI. Two equivalent shapes:
 
-- **Anchor on the next section-boundary marker** — heading or sentinel, depending on scaffold variant (works while no other SI sits between the previous SI and the next section). The scaffold variant is determined statically by Phase A — read it from working memory; do not Grep at runtime to choose between the two forms below.
+- **Anchor on the next section-boundary marker** — heading or sentinel, depending on scaffold variant (works while no other SI sits between the previous SI and the next section). The scaffold variant is determined statically by Phase A — read it from working memory; do not search at runtime to choose between the two forms below.
   - **Standard scaffold** (Tech Specs rendered — i.e., at least one Tech Specs subsection applied OR `ui_in_scope` is `true` / `logic-only` / `deferred`):
-    - `old_string`: `---\n\n## Technical Specifications`
-    - `new_string`: `---\n\n### SI-NN.{next} — {title}\n\n... (SI body)\n\n---\n\n## Technical Specifications`
+    - `old_string`: `---\r\n\r\n## Technical Specifications`
+    - `new_string`: `---\r\n\r\n### SI-NN.{next} — {title}\r\n\r\n... (SI body)\r\n\r\n---\r\n\r\n## Technical Specifications`
   - **Tech-Specs-skipped variant** (`ui_in_scope: false` AND no Tech Specs subsection applied — `## Technical Specifications` was omitted entirely from the scaffold per `phase-a.md` § A3; `<!-- phase-a-complete -->` sits adjacent to the SIs section as the next-top-level marker):
-    - `old_string`: `---\n\n<!-- phase-a-complete -->`
-    - `new_string`: `---\n\n### SI-NN.{next} — {title}\n\n... (SI body)\n\n---\n\n<!-- phase-a-complete -->`
+    - `old_string`: `---\r\n\r\n<!-- phase-a-complete -->`
+    - `new_string`: `---\r\n\r\n### SI-NN.{next} — {title}\r\n\r\n... (SI body)\r\n\r\n---\r\n\r\n<!-- phase-a-complete -->`
 - **Anchor on the previous SI's last line + trailing rule** (works any time):
-  - `old_string`: `{last line of previous SI's Acceptance criteria}\n\n---`
-  - `new_string`: `{last line of previous SI}\n\n---\n\n### SI-NN.{next} — {title}\n\n... (SI body)\n\n---`
+  - `old_string`: `{last line of previous SI's Acceptance criteria}\r\n\r\n---`
+  - `new_string`: `{last line of previous SI}\r\n\r\n---\r\n\r\n### SI-NN.{next} — {title}\r\n\r\n... (SI body)\r\n\r\n---`
 
 Either shape keeps the file valid and preserves SI ordering. Pick whichever produces a unique `old_string` match without re-reading the file.
 
 **DO NOT anchor on `<!-- phase-a-complete -->` (or any sentinel injected by A4.5 / A4.6 — e.g., `<!-- ccr-pending -->` from A4.5, `<!-- {rule-id}-pending -->` from A4.5, `<!-- phase-a-complete -->` from A4.6) IN THE STANDARD SCAFFOLD (Tech Specs rendered).** This is a doc-time scaffold-variant condition determined by A3 / A4 outcome, NOT a runtime grep target — read the variant from working memory carried over from Phase A. In the standard scaffold, those sentinels sit BETWEEN the end of `## Technical Specifications` (after its last subsection's content) and `## Dependency Map` — anchoring on them inserts SIs into the wrong section (outside `## Step Implementations`, between Tech Specs and Dep Map).
 
-**Exception — Tech-Specs-skipped variant** (`ui_in_scope: false` AND no Tech Specs subsection applied → `## Technical Specifications` is omitted entirely from the scaffold per `phase-a.md` § A3). In that variant, `<!-- phase-a-complete -->` is the *only* marker between the SIs section's closing `---` and `## Dependency Map`, so it IS the legitimate next-top-level anchor. Use `---\n\n<!-- phase-a-complete -->` as the second-shape anchor in that variant (per the two-form `old_string` / `new_string` split shown above). Note: A4.5 sentinels (`<!-- ccr-pending -->`, `<!-- {rule-id}-pending -->`) are unreachable from B4 by construction — Gate 10 case 3 routes any plan with those sentinels back through fresh Phase A1, so B4 never sees them; their inclusion in the DO-NOT list is for completeness, not for an active failure path. Phase C is unaffected (Phase C input has zero sentinels by Gate 10 case 5; C4 uses Grep-based locator, not literal anchors).
+**Exception — Tech-Specs-skipped variant** (`ui_in_scope: false` AND no Tech Specs subsection applied → `## Technical Specifications` is omitted entirely from the scaffold per `phase-a.md` § A3). In that variant, `<!-- phase-a-complete -->` is the *only* marker between the SIs section's closing `---` and `## Dependency Map`, so it IS the legitimate next-top-level anchor. Use `---\r\n\r\n<!-- phase-a-complete -->` as the second-shape anchor in that variant (per the two-form `old_string` / `new_string` split shown above). Note: A4.5 sentinels (`<!-- ccr-pending -->`, `<!-- {rule-id}-pending -->`) are unreachable from B4 by construction — Gate 10 case 3 routes any plan with those sentinels back through fresh Phase A1, so B4 never sees them; their inclusion in the DO-NOT list is for completeness, not for an active failure path. Phase C is unaffected (Phase C input has zero sentinels by Gate 10 case 5; C4 uses search-based locator, not literal anchors).
 
 These are the only sentinels that survive into the Phase B resume state; the scaffold's other comment placeholders (`<!-- Tech Specs subsections will be appended below in Phase A -->`, `<!-- Dep Map will be written in Phase B -->`, `<!-- Deliverables will be written in Phase B -->`) are either consumed earlier (by A4(d)) or live in sections below `## Dependency Map` and are out of plausible reach for B4. The valid anchors for subsequent SIs are exactly:
 
-- `---\n\n## Technical Specifications` (when Tech Specs were rendered), OR
-- `---\n\n<!-- phase-a-complete -->` (when Tech Specs were skipped — the sentinel sits adjacent to SIs in that variant, see Exception above), OR
+- `---\r\n\r\n## Technical Specifications` (when Tech Specs were rendered), OR
+- `---\r\n\r\n<!-- phase-a-complete -->` (when Tech Specs were skipped — the sentinel sits adjacent to SIs in that variant, see Exception above), OR
 - the previous SI's last AC line + trailing `---`.
 
 Nothing else. Even though the post-A4.6 sentinel is unique in the file and feels like a clean anchor in the standard scaffold, its **position there** makes it semantically wrong: the sentinel marks the end of Phase A as a whole; the boundary of `## Step Implementations` in the standard scaffold is `## Technical Specifications`. Confusing the two in the standard scaffold lands every SI from the second SI onward in the wrong section, undetectable until manual inspection. The sentinel is only a correct anchor in the rare Tech-Specs-skipped variant.
@@ -427,27 +427,27 @@ For each SI:
    b. `## Inherited Decisions Detail` (inherited TDs — prior phases in phase mode, or latest completed phase + correlated docs in task mode).
    Take the first match. Extract `**Recommendation:**` prose and `**Libraries:**` value from the matched entry. Both sections are already in memory from whichever of A1 or B1 ran — no file reads needed. If the ref is found in neither section, return `FAILED at step-3-si-{N}. Written so far: {list of SIs already appended, or "scaffold + Technical Specifications"}. Error: {SI-id} cites TD <ref> which is not present in context.md's `## Decisions Detail` nor `## Inherited Decisions Detail`. Next: regenerate context.md via /plan-context with the missing entries, then retry the build.`
 
-3. **Consult library-refs.md** for any library cited by this SI **from a current-scope TD** (i.e., the ref matched in section `## Decisions Detail` in item 2 above). Bounded grep `^### {lib-name}` → Read the bounded range. Libraries from inherited TDs (ref matched in `## Inherited Decisions Detail`) do NOT require library-refs lookup — their Recommendation prose from that section is sufficient to write correct Technical actions. Coverage for current-scope libs is already guaranteed by B2.5, so a missing `### {lib-name}` here is a bug (B2.5 was bypassed or library-refs.md was mutated mid-run). If it happens, return `FAILED at step-3-si-{N}. Written so far: {list}. Error: library <Y> cited by {SI-id} but missing from library-refs.md. Next: rerun /plan-build <arg> after fixing library-refs.md.`
+3. **Consult library-refs.md** for any library cited by this SI **from a current-scope TD** (i.e., the ref matched in section `## Decisions Detail` in item 2 above). Bounded grep `^### {lib-name}` → read the bounded range. Libraries from inherited TDs (ref matched in `## Inherited Decisions Detail`) do NOT require library-refs lookup — their Recommendation prose from that section is sufficient to write correct Technical actions. Coverage for current-scope libs is already guaranteed by B2.5, so a missing `### {lib-name}` here is a bug (B2.5 was bypassed or library-refs.md was mutated mid-run). If it happens, return `FAILED at step-3-si-{N}. Written so far: {list}. Error: library <Y> cited by {SI-id} but missing from library-refs.md. Next: rerun /plan-build <arg> after fixing library-refs.md.`
 
    **Sibling slice library-refs aggregation (slicing only).** When the current slice declares `depends_on_slices: [<sibling-slug>, ...]` AND the SI cites a library present in a sibling's `library-refs.md` (bounded grep `^### {lib-name}` against each existing sibling path recorded in Gate 7), consult the sibling entry too. Merge rule on collision: **current slice wins** (current slice's `library-refs.md` overrides sibling entry verbatim). Rationale: a sibling's library cache is treated as inherited context — the current slice may have locally refreshed / pinned a different version via `/plan-resolve`. Sibling entries supply libraries the current slice never cached locally (e.g., inherited TD cites a lib that the current slice never redecided).
 
 4. **Draft the SI block** in memory (Description, Technical actions citing TDs inline as `` `auth/TD-03` `` or `(per auth/TD-05)`, Tests table if testable artifacts are produced, Dependencies, Acceptance criteria). **Concrete details must align with the Tech Specs available to Phase B** (from B1(b) on new-session resume, or from the message log on same-session continuation — see SKILL.md § "Hard rules"): entity-touching SIs reference Data Model field names + constraints verbatim; controller/route SIs reference API Contracts request/response shapes verbatim; auth-touching SIs match Authorization Matrix rows; exception handlers cite Error Catalog `errorCode`s exactly; UI screen SIs reference the relevant `#### Screen: {name}` UI Contracts subsection. Do not re-derive these from the raw TD prose — Phase A's normalization is the source of truth here.
 
-   **For UI screen SIs**, also `Read .claude/skills/plan-build/templates/screen-si.md` for the Xa/Xb templates + the conditional skip rule. Skip this Read entirely when `ui_in_scope` is `false`, `deferred`, or `logic-only` (no per-screen SIs to generate in those states).
+   **For UI screen SIs**, also `read .agents/skills/plan-build/templates/screen-si.md` for the Xa/Xb templates + the conditional skip rule. Skip this read entirely when `ui_in_scope` is `false`, `deferred`, or `logic-only` (no per-screen SIs to generate in those states).
 
-   **For Frontend Runtime SIs**, `Read .claude/skills/plan-build/templates/frontend-runtime-si.md` for the Setup/Migration/Verification template + canonical Dependency contract (Setup `—`; Migration `SI-NN.<setup>`; Verification `Setup + all Migrations`; cross-section dep `+ backend SI` when applicable). Skip this Read entirely when no TD in scope has `Renders in: frontend-runtime` (explicit OR default-by-inference per `phase-a.md` § A2).
+   **For Frontend Runtime SIs**, `read .agents/skills/plan-build/templates/frontend-runtime-si.md` for the Setup/Migration/Verification template + canonical Dependency contract (Setup `—`; Migration `SI-NN.<setup>`; Verification `Setup + all Migrations`; cross-section dep `+ backend SI` when applicable). Skip this read entirely when no TD in scope has `Renders in: frontend-runtime` (explicit OR default-by-inference per `phase-a.md` § A2).
 
 5. **Apply the Acceptance Criteria validation checklist** (below) before committing — refine each AC to be observable, specific, scoped, non-redundant, behavioral-not-implementation, and distinct from Technical actions and Tests.
 
-6. **Edit the file** to append this SI per the Edit protocol above.
+6. **edit the file** to append this SI per the file edit protocol above.
 
-7. **Do not re-read the file between SIs.** Move to the next SI directly. To reference prior SIs (for Dependency Map cross-refs in B5 or in a later SI's `Dependencies:` line), grep their headers only: `Grep -n '^### SI-' {target_path}`.
+7. **Do not re-read the file between SIs.** Move to the next SI directly. To reference prior SIs (for Dependency Map cross-refs in B5 or in a later SI's `Dependencies:` line), grep their headers only: `search with line numbers '^### SI-' {target_path}`.
 
 ## B5. Build Dependency Map — replace Dep Map sentinela
 
-`Grep -n '^### SI-' {target_path}` to list SI headers in order. Build the ASCII tree from the `Dependencies:` line of each SI (parse via a targeted `Grep -n '^\*\*Dependencies:\*\*' {target_path}` if needed — one grep across the file; the `**` markdown bold markers must be regex-escaped as `\*\*`, since `*` is otherwise a regex quantifier).
+`search with line numbers '^### SI-' {target_path}` to list SI headers in order. Build the ASCII tree from the `Dependencies:` line of each SI (parse via a targeted `search with line numbers '^\*\*Dependencies:\*\*' {target_path}` if needed — one grep across the file; the `**` markdown bold markers must be regex-escaped as `\*\*`, since `*` is otherwise a regex quantifier).
 
-`Edit` the Dep Map sentinela block:
+edit the Dep Map sentinela block:
 
 - `old_string`:
   ```
@@ -469,7 +469,7 @@ Generate the Deliverables flat checklist with three blocks, in order:
 
 See "Template: Deliverables" below for the exact shape and the parameterized command lines.
 
-`Edit` the Deliverables sentinela block per the same Edit protocol.
+edit the Deliverables sentinela block per the same edit protocol.
 
 ## B7. Emit completion message
 
@@ -533,13 +533,13 @@ Follow the shape below literally — Portuguese prose, English identifiers, per-
 ---
 ````
 
-For UI screen SIs (Xa/Xb), see `.claude/skills/plan-build/templates/screen-si.md` (read on demand when `ui_in_scope: true`).
+For UI screen SIs (Xa/Xb), see `.agents/skills/plan-build/templates/screen-si.md` (read on demand when `ui_in_scope: true`).
 
 ---
 
 ## Conditional emit of `**Test Specs:**` field
 
-This rule fires during B4 step 4 ("Draft the SI block in memory"). It decides which SIs receive the `**Test Specs:** _pending /plan-test-specs_` placeholder before the Edit is dispatched. The `Template: SI block` above is unchanged — the field is conditionally emitted on top of that template, depending on the SI shape.
+This rule fires during B4 step 4 ("Draft the SI block in memory"). It decides which SIs receive the `**Test Specs:** _pending /plan-test-specs_` placeholder before the file edit is dispatched. The `Template: SI block` above is unchanged — the field is conditionally emitted on top of that template, depending on the SI shape.
 
 ### Tests format invariant
 
@@ -608,7 +608,7 @@ After `/plan-test-specs` authors the spec(s), the field is rewritten in place to
 **Test Specs:** see `<frontend-subproject>/specs/<feature>.plan.md`, `<backend-subproject>/specs/<feature>.plan.md`
 ```
 
-Subproject directory names (`<frontend-subproject>`, `<backend-subproject>`, `<subproject>`) come from the plan's `affected_subprojects:` field. Role-to-directory disambiguation follows the same hierarchy `/plan-test-specs` uses — see `plan-test-specs/SKILL.md` § "Resolving the role-to-directory mapping" (inspect dir layout → cross-reference `docs/project-plan.md` § Subprojects → ask user via `AskUserQuestion`).
+Subproject directory names (`<frontend-subproject>`, `<backend-subproject>`, `<subproject>`) come from the plan's `affected_subprojects:` field. Role-to-directory disambiguation follows the same hierarchy `/plan-test-specs` uses — see `plan-test-specs/SKILL.md` § "Resolving the role-to-directory mapping" (inspect dir layout → cross-reference `docs/project-plan.md` § Subprojects → ask user via `pergunte ao usuário e espere a resposta`).
 
 Do NOT use alternative forms like `**Test Specs (frontend):**` / `**Test Specs (backend):**` — those would break the canonical grep `^\\*\\*Test Specs:\\*\\* see ` used by `/implement` preflight. The preflight extracts every backticked token via `grep -oE '\`[^\`]+\`' | tr -d '\`'`, which handles both single and comma-separated forms uniformly.
 
@@ -635,7 +635,7 @@ User decides when to apply the rebuild — there is no automatic forcing.
 
 ## Overflow policy (Decisão #34) — detection + auto-split + FAILED fallback
 
-B3 runs overflow detection for every SI **before** any Edit. Three caps checked per SI: Technical actions ≤5 (hard rule), Test files ≤5, Acceptance criteria ≤10.
+B3 runs overflow detection for every SI **before** any edit. Three caps checked per SI: Technical actions ≤5 (hard rule), Test files ≤5, Acceptance criteria ≤10.
 
 ### Auto-split heuristics per layer
 
@@ -739,7 +739,7 @@ SI-NN.4 (root, independent)
 
 Placeholder resolution at emit time:
 
-- `{backend-subproject}` / `{frontend-subproject}` / `{subproject}` come from the plan's `affected_subprojects:` field. Role-to-directory disambiguation follows the canonical hierarchy: inspect the directory layout → cross-reference `docs/project-plan.md` § Subprojects → ask the user via `AskUserQuestion` if still ambiguous (do not guess).
+- `{backend-subproject}` / `{frontend-subproject}` / `{subproject}` come from the plan's `affected_subprojects:` field. Role-to-directory disambiguation follows the canonical hierarchy: inspect the directory layout → cross-reference `docs/project-plan.md` § Subprojects → ask the user via `pergunte ao usuário e espere a resposta` if still ambiguous (do not guess).
 - `{test-cmd}` / `{e2e-cmd}` / `{build-cmd}` come from each subproject's stack — read its dependency manifest's scripts/tasks (e.g., `package.json` scripts for Node → `npm test` / `npm run test:e2e` / `npm run build`; `pyproject.toml`/`pytest.ini` for Python → `pytest` / `pytest -m e2e` / `python -m build`; `go.mod` for Go → `go test ./...` / `go test -tags e2e ./...` / `go build ./...`; etc.). Each subproject in scope may have a different command set. If the manifest declares no script for a given role, ask the user for the correct command.
 
 When the phase spans multiple subprojects, repeat the relevant lines per subproject with subproject-specific commands. Skip lines that don't apply (e.g., no E2E command available, type-check and build are the same command, etc.). Emit `- [ ] Project builds successfully (<full build command>)` only when the build command is distinct from type-check (e.g., produces artifacts beyond type validation); otherwise omit to avoid duplication with Type/compilation checks.

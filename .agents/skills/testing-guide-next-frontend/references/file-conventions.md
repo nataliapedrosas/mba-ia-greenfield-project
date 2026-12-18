@@ -55,7 +55,7 @@ npx playwright test
 npx playwright test tests/auth-login.e2e-spec.ts
 ```
 
-## Build gates (Definition of Done — global `CLAUDE.md`)
+## Build gates (Definition of Done — global `AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)`)
 
 A change is done only when, **inside the container**: the affected Vitest tests pass, the **full** Vitest suite passes, `npx tsc --noEmit` exits 0, `npm run lint` exits 0 — and (once Playwright is installed) the affected E2E specs pass on the host. Compilation errors are never left as debt.
 

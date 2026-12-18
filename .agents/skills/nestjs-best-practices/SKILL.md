@@ -120,7 +120,7 @@ Do not load this skill when:
 
 ## How to Use
 
-Read individual rule files for detailed explanations and code examples:
+read individual rule files for detailed explanations and code examples:
 
 ```
 rules/arch-avoid-circular-deps.md

@@ -107,7 +107,7 @@ When creating or modifying an artifact, read the corresponding guide for the com
 - ❌ **Skip integration tests for services with DB access** — unit tests with mocked repos don't prove queries are correct (see `artifacts/services.md`)
 - ❌ **Skip module compilation tests** — TypeScript catches type errors but cannot catch DI wiring errors; a missing import only fails at runtime (see `artifacts/modules.md`)
 - ❌ **Use `repository.delete({})` for cleanup** — throws on empty criteria; use `dataSource.query('DELETE FROM table')` or `repository.clear()` (see `references/gotchas.md`)
-- ❌ **Write mirror tests** — assertions that copy the implementation's return value prove nothing (§2)
+- ❌ **write mirror tests** — assertions that copy the implementation's return value prove nothing (§2)
 - ❌ **Forget `afterAll(() => app.close())`** — causes Jest to hang on open handles (see `references/gotchas.md`)
 - ❌ **Mock owned services' internals** — mock at the boundary (the injected service), not internal methods; if you need to mock `private` methods, the unit is too large (see `references/mock-health-rules.md`)
 - ❌ **Skip reproducing `main.ts` global config in E2E** — `Test.createTestingModule()` does NOT execute `main.ts`; global pipes, filters, and interceptors must be applied explicitly (see `references/gotchas.md`)
@@ -131,10 +131,10 @@ This guide uses "E2E" to mean **HTTP-layer integration tests** — tests that us
 
 This guide is organized as a multi-file skill:
 - **This file (SKILL.md)** — always loaded. Contains core rules, quick reference, and anti-patterns.
-- **`artifacts/`** — one file per artifact type. Read the relevant file when creating or modifying that type.
-- **`references/`** — supporting content. Read when you need details on mock strategies, file conventions, or gotchas.
+- **`artifacts/`** — one file per artifact type. read the relevant file when creating or modifying that type.
+- **`references/`** — supporting content. read when you need details on mock strategies, file conventions, or gotchas.
 
 When working on a feature:
 1. Check §3 (Feature Implementation Checklist) to identify which artifacts need tests
-2. Read the corresponding `artifacts/*.md` file for the complete testing recipe
+2. read the corresponding `artifacts/*.md` file for the complete testing recipe
 3. Consult `references/` files as needed for mock strategies, conventions, or pitfalls

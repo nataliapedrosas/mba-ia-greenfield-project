@@ -131,7 +131,7 @@ Reference these guidelines when:
 
 ## How to Use
 
-Read individual rule files for detailed explanations and code examples:
+read individual rule files for detailed explanations and code examples:
 
 ```
 rules/async-parallel.md

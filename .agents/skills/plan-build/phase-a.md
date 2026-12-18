@@ -1,20 +1,20 @@
 # Plan Pipeline — Stage 4: Build → Phase A (Scaffold + Technical Specifications)
 
-This file is loaded by `.claude/skills/plan-build/SKILL.md` after Gate 10 dispatches a fresh build (or `--rebuild`). Read SKILL.md for preflight gates, dispatcher rules, hard rules, output contract, and rerun semantics — they apply to every phase.
+This file is loaded by `.agents/skills/plan-build/SKILL.md` after Gate 10 dispatches a fresh build (or `--rebuild`). read SKILL.md for preflight gates, dispatcher rules, hard rules, output contract, and rerun semantics — they apply to every phase.
 
 Phase A writes the artifact scaffold + Technical Specifications subsections + four sentinelas, then pauses at A5 for the user to confirm continuation into Phase B.
 
 The detected `mode`, `identifier`, `slug`, `{target_dir}`, `{target_path}`, parsed context.md frontmatter (including `state:` markers), `library_refs_required`, and `ui_in_scope` are all carried forward from SKILL.md's preflight gates — Phase A does NOT re-run those checks.
 
-## A1. Read context.md (single full read)
+## A1. read context.md (single full read)
 
-Read `{target_dir}/context.md` in full. This is the only full read of context.md in the entire run. All TD information (Recommendation prose + Libraries) is carried in `## Decisions Detail` (current-scope TDs) and `## Inherited Decisions Detail` (inherited TDs), both loaded during this single read and kept in working memory through Phase A and Phase B (when both phases run in the same session).
+read `{target_dir}/context.md` in full. This is the only full read of context.md in the entire run. All TD information (Recommendation prose + Libraries) is carried in `## Decisions Detail` (current-scope TDs) and `## Inherited Decisions Detail` (inherited TDs), both loaded during this single read and kept in working memory through Phase A and Phase B (when both phases run in the same session).
 
 **Kind sanity-check (defensive).** Re-confirm the `kind:` inferred in Gate 3 against the now-fully-loaded frontmatter — if they disagree (should never happen, since Gate 3 already validated), abort: `"FAILED at input-parse. Written so far: none. Error: kind mismatch between context.md frontmatter ({inferred_kind}) and target_path ({path}). Next: rerun /plan-build {identifier} after reconfirming context.md was generated for the right mode."`
 
-**ui_in_scope cross-check.** Validate that the value computed in Gate 9 still matches a fresh `Grep -n '^## UI Inventory$' {target_dir}/context.md`. On contradiction, abort: `"FAILED at input-parse. Written so far: none. Error: ui_in_scope mismatch between input ({value}) and context.md state ({detected}). Next: rerun /plan-build <arg> to recompute."`
+**ui_in_scope cross-check.** Validate that the value computed in Gate 9 still matches a fresh `search with line numbers '^## UI Inventory$' {target_dir}/context.md`. On contradiction, abort: `"FAILED at input-parse. Written so far: none. Error: ui_in_scope mismatch between input ({value}) and context.md state ({detected}). Next: rerun /plan-build <arg> to recompute."`
 
-**Subproject CLAUDE.md reads.** For each subproject listed under `**Affected subprojects:**` in `## Scope` (excluding any listed under `**Deferred subprojects:**`), if `{subproject}/CLAUDE.md` exists, Read it in full. It is the source-of-truth for Deliverables commands and environment conventions (Docker wrappers, npm scripts, readiness checks). If the file does not exist, skip silently.
+**Subproject AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo) reads.** For each subproject listed under `**Affected subprojects:**` in `## Scope` (excluding any listed under `**Deferred subprojects:**`), if `{subproject}/AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)` exists, read it in full. It is the source-of-truth for Deliverables commands and environment conventions (Docker wrappers, npm scripts, readiness checks). If the file does not exist, skip silently.
 
 ## A2. Build TD indexes filtered by Scope + Renders in marker + ui_in_scope (in memory)
 
@@ -29,15 +29,15 @@ When expanding Technical Specifications, `## Decisions Detail` entries are filte
 **`### API Contracts` — BFF tier (frontend-exposed contract).** Independent of the `Scope: Backend | Cross-layer` rule above, `### API Contracts` ALSO emits a **BFF tier** when BOTH hold:
 
 1. `ui_in_scope: true` AND `## UI Inventory → UI ↔ Capability Join` has ≥1 server-connected component; AND
-2. the in-context subproject CLAUDE.md (read at A1 under `## Scope → Affected subprojects`) documents a Backend-for-Frontend / proxy tier between the client and the upstream API (e.g., same-origin route handlers that proxy an upstream API server-side).
+2. the in-context subproject AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo) (read at A1 under `## Scope → Affected subprojects`) documents a Backend-for-Frontend / proxy tier between the client and the upstream API (e.g., same-origin route handlers that proxy an upstream API server-side).
 
-When both hold, the BFF tier is emitted **even when the slice has zero `Scope: Backend | Cross-layer` TDs** (frontend-only BFF slices — the common case for a frontend slice consuming a sibling slice's backend). The trigger is the UI server-connected join plus the project's own documented architecture — **no `Renders in:` marker, no Scope-filter change, no hardcoded path** — keeping the skill project-agnostic (the concrete contract chain lives in the subproject CLAUDE.md, never in this skill). When condition 2 does not hold (the subproject CLAUDE.md documents no BFF/proxy tier — server-connected components call the upstream directly), no BFF tier is emitted. The BFF tier renders inside the same `### API Contracts` heading (canonical position 2 — unchanged), per the **BFF tier** sub-shape in `templates/tech-specs/api-contracts.md`. A backend tier (Scope-driven, per the rule above) and a BFF tier (join-driven, per this rule) may coexist in the same `### API Contracts` section; a slice may emit either, both, or neither.
+When both hold, the BFF tier is emitted **even when the slice has zero `Scope: Backend | Cross-layer` TDs** (frontend-only BFF slices — the common case for a frontend slice consuming a sibling slice's backend). The trigger is the UI server-connected join plus the project's own documented architecture — **no `Renders in:` marker, no Scope-filter change, no hardcoded path** — keeping the skill project-agnostic (the concrete contract chain lives in the subproject AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo), never in this skill). When condition 2 does not hold (the subproject AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo) documents no BFF/proxy tier — server-connected components call the upstream directly), no BFF tier is emitted. The BFF tier renders inside the same `### API Contracts` heading (canonical position 2 — unchanged), per the **BFF tier** sub-shape in `templates/tech-specs/api-contracts.md`. A backend tier (Scope-driven, per the rule above) and a BFF tier (join-driven, per this rule) may coexist in the same `### API Contracts` section; a slice may emit either, both, or neither.
 
 TDs with `Scope: Repo-wide` are tooling (monorepo, CI/CD, lint/format, shared TS config, Docker Compose). They inform Technical Specifications implicitly — **never rendered in any runtime subsection**. The `Renders in:` marker on a Repo-wide TD is **irrelevant** by construction (Scope filter precedes marker check). If a Repo-wide TD has runtime impact, it should have been classified as `Cross-layer` during research.
 
 **Cross-layer + frontend-runtime — multi-rendered.** A TD with `Scope: Cross-layer` AND `Renders in: frontend-runtime` renders in **two** subsections simultaneously: `### API Contracts` (per the Cross-layer rule above — marker is irrelevant for backend subsections) AND `### Frontend Runtime` (per the marker). It does NOT render in `### UI Contracts` (the explicit marker filter excludes it). In a `ui_in_scope: true` phase, the TD appears in both subsections; in a `ui_in_scope: logic-only` phase, it still appears in both (API Contracts is independent of UI scope state). **Same TD, two locations** — each serves a different Step Implementation: backend SI reads API Contracts (HTTP shape); FE Runtime SI reads Frontend Runtime (consumption strategy — TanStack Query, Suspense, etc.). No semantic duplication: API Contracts describes the wire contract; Frontend Runtime describes how the client consumes it with the chosen architectural pattern.
 
-**Contract gate (CXE/CCR) interaction — marker is NOT a gate.** A `Scope: Cross-layer` TD with `Renders in: frontend-runtime` that carries a `**Backend changes required:**` table **continues firing CXE check** in `/plan-validate` (CXE filter is `Scope` + presence of the table; marker is irrelevant). Likewise, **CCR check in `/plan-build` A4.5 operates only over `### API Contracts`** (versus the project's contract source-of-truth as documented in the in-context subproject CLAUDE.md — never a path hardcoded in this skill), NOT over `### Frontend Runtime` — Frontend Runtime describes consumption strategy, not HTTP contract shape, so there is nothing to reconcile against that source. Within `### API Contracts`, CCR is provenance-scoped for the BFF tier (see the "CCR over the `### API Contracts` BFF tier" note below). When A4.5 aborts via `<!-- ccr-pending -->` sentinel, partial Frontend Runtime subsection persists in the artifact but Gate 10 case 3 covers it — Write-overwrites in the next `/plan-build` regenerates everything from scratch. **No behavior change in the contract gate is needed.**
+**Contract gate (CXE/CCR) interaction — marker is NOT a gate.** A `Scope: Cross-layer` TD with `Renders in: frontend-runtime` that carries a `**Backend changes required:**` table **continues firing CXE check** in `/plan-validate` (CXE filter is `Scope` + presence of the table; marker is irrelevant). Likewise, **CCR check in `/plan-build` A4.5 operates only over `### API Contracts`** (versus the project's contract source-of-truth as documented in the in-context subproject AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo) — never a path hardcoded in this skill), NOT over `### Frontend Runtime` — Frontend Runtime describes consumption strategy, not HTTP contract shape, so there is nothing to reconcile against that source. Within `### API Contracts`, CCR is provenance-scoped for the BFF tier (see the "CCR over the `### API Contracts` BFF tier" note below). When A4.5 aborts via `<!-- ccr-pending -->` sentinel, partial Frontend Runtime subsection persists in the artifact but Gate 10 case 3 covers it — write-overwrites in the next `/plan-build` regenerates everything from scratch. **No behavior change in the contract gate is needed.**
 
 **CCR over the `### API Contracts` BFF tier — provenance-scoped.** Each BFF-tier endpoint line carries a provenance tag (see `templates/tech-specs/api-contracts.md`). CCR reconciles **only** lines tagged `*(derived: project contract source)*` (forwards-to upstream path, request shape, upstream status codes, error-envelope shape) against the project's contract source-of-truth; it **skips** lines tagged `*(per {slug}/TD-NN)*` (FE-facing reshape, token custody, error-passthrough policy — frontend projection decisions with no upstream counterpart) and `_undetermined_` placeholders. This is the **same exclusion principle already applied to `### Frontend Runtime`** (consumption strategy is not reconcilable), now made provenance-aware for the BFF tier — it is NOT a new per-path rule and adds no coupling: CCR remains the generic "API Contracts vs project spec" reconciliation, and because the BFF tier is authored by **derivation-as-source** (the `*(derived:...)*` fields are read FROM the project contract source at A4 authoring time, not transcribed from inventory/SI prose), CCR functions as a dormant defence-in-depth backstop rather than the primary guarantee.
 
@@ -53,15 +53,15 @@ _Inherited from slice {sibling-slug}: see {sibling-slug}/TD-XX (renders in Front
 
 Build a per-subsection in-memory list of applicable TD refs for use in A4.
 
-## A3. Write scaffold with sentinela placeholders
+## A3. write scaffold with sentinela placeholders
 
-Write `{target_path}` with the full skeleton via a single `Write` call. Populate `sources_mtime` by running `stat -c '%y' <file>` via Bash for each source listed in context.md's `sources_mtime` and recording ISO-8601 timestamps.
+write `{target_path}` with the full skeleton via a single write call. Populate `sources_mtime` by running `stat -c '%y' <file>` via run the command for each source listed in context.md's `sources_mtime` and recording ISO-8601 timestamps.
 
 **Frontmatter emission rules:**
 
 - Always emit `kind:` + `name:`. Never emit `phase:` integer (even in phase mode — `kind: phase` + `name: phase-NN-{slug}` carries all the info).
 - When rewriting an existing legacy artifact that had `phase:` integer, drop it — outputs never emit it.
-- Always emit `test_specs_aware: true` — declaration that this build understands the spec-driven test system. Read by `/plan-test-specs` (preflight) and `/implement` (mode detection). Plans built before this migration lack the field; readers fall back to legacy mode when absent. Never emit `test_specs_aware: false` — absence is the canonical legacy signal, an explicit `false` is not a legitimate output.
+- Always emit `test_specs_aware: true` — declaration that this build understands the spec-driven test system. read by `/plan-test-specs` (preflight) and `/implement` (mode detection). Plans built before this migration lack the field; readers fall back to legacy mode when absent. Never emit `test_specs_aware: false` — absence is the canonical legacy signal, an explicit `false` is not a legitimate output.
 
 **Objective derivation:**
 
@@ -114,7 +114,7 @@ sources_mtime:
 <!-- Deliverables will be written in Phase B -->
 ```
 
-A3 plants three sentinelas (`<!-- SIs will be written in Phase B -->`, `<!-- Dep Map will be written in Phase B -->`, `<!-- Deliverables will be written in Phase B -->`); A4.6 adds a fourth (`<!-- phase-a-complete -->`) once Phase A reaches the end. A4.5 may inject a fifth, `<!-- {rule-id}-pending -->` (canonical: `<!-- ccr-pending -->`), when any rule from `docs/rules/plan-build/` aborts — by design, the SIs sentinela is still present at that point and `<!-- phase-a-complete -->` is absent, so Gate 10 (SKILL.md) reads this state as **case 3 equivalent** ("only SIs sentinela present, no phase-a-complete") and routes the next `/plan-build` invocation through fresh Phase A1 (Write in A3 overwrites the half-built file, including the pending sentinel — A4.5 then re-runs against whatever mediation the user added in between). Zero new frontmatter fields — presence/absence of these sentinelas is the only state signal Gate 10 reads. The exact literal forms are fixed by SKILL.md § "Preflight → Gate 10" — do not paraphrase.
+A3 plants three sentinelas (`<!-- SIs will be written in Phase B -->`, `<!-- Dep Map will be written in Phase B -->`, `<!-- Deliverables will be written in Phase B -->`); A4.6 adds a fourth (`<!-- phase-a-complete -->`) once Phase A reaches the end. A4.5 may inject a fifth, `<!-- {rule-id}-pending -->` (canonical: `<!-- ccr-pending -->`), when any rule from `docs/rules/plan-build/` aborts — by design, the SIs sentinela is still present at that point and `<!-- phase-a-complete -->` is absent, so Gate 10 (SKILL.md) reads this state as **case 3 equivalent** ("only SIs sentinela present, no phase-a-complete") and routes the next `/plan-build` invocation through fresh Phase A1 (write in A3 overwrites the half-built file, including the pending sentinel — A4.5 then re-runs against whatever mediation the user added in between). Zero new frontmatter fields — presence/absence of these sentinelas is the only state signal Gate 10 reads. The exact literal forms are fixed by SKILL.md § "Preflight → Gate 10" — do not paraphrase.
 
 If `ui_in_scope == false` AND no other Tech Specs subsection applies, the `## Technical Specifications` heading is omitted entirely (drop the heading + its placeholder comment from the scaffold). This case is rare — most phases produce at least one of Data Model / API Contracts.
 
@@ -128,7 +128,7 @@ Decide which spec subsections apply, then for each one in **canonical order (Dec
 4. `### Error Catalog` — when there are domain-specific error scenarios. The first HTTP-exposing phase in a subproject also defines the error response format (established at first appearance, then inherited by subsequent phases via `## Inherited Conventions` in context.md).
 5. `### Events/Messages` — when there are queues / async processing.
 6. `### UI Contracts` — emitted only when `ui_in_scope: true`. One `#### Screen: {name}` subsection per screen from `## UI Inventory → UI ↔ Capability Join`.
-7. `### Frontend Runtime` — emitted when ≥1 TD with `Renders in: frontend-runtime` (explicit OR default-by-inference) AND `ui_in_scope ∈ {true, logic-only}`. One `#### {td-slug}/TD-NN — {topic}` subsection per applicable TD, populated via the template at `.claude/skills/plan-build/templates/tech-specs/frontend-runtime.md`.
+7. `### Frontend Runtime` — emitted when ≥1 TD with `Renders in: frontend-runtime` (explicit OR default-by-inference) AND `ui_in_scope ∈ {true, logic-only}`. One `#### {td-slug}/TD-NN — {topic}` subsection per applicable TD, populated via the template at `.agents/skills/plan-build/templates/tech-specs/frontend-runtime.md`.
 8. `### UI ↔ API Traceability Matrix` — emitted only when `ui_in_scope: true`. Built from the in-memory join of API Contracts + UI Inventory Capability Join (see "Building the matrix" inside `templates/tech-specs/traceability-matrix.md`). Skipped when `ui_in_scope ∈ {false, deferred, logic-only}`.
 
 **Field-name verbatim invariant (F2 protection).** When rendering ANY subsection that cites field names, header names, error codes, endpoint paths, schema names, or library names from TDs, those identifiers MUST be copied byte-verbatim from the TD's Recommendation prose, `**Libraries:**` line, or `**Backend changes required:**` table cells. Do NOT:
@@ -151,20 +151,20 @@ This invariant is the prevention against transcription drift (renaming/casing ch
 
 For each applicable subsection:
 
-a. `Read` the corresponding template under `.claude/skills/plan-build/templates/tech-specs/{subsection}.md`. Templates exist for: `data-model.md`, `api-contracts.md`, `auth-matrix.md`, `error-catalog.md`, `events-messages.md`, `ui-contracts.md`, `traceability-matrix.md`.
+a. read the corresponding template under `.agents/skills/plan-build/templates/tech-specs/{subsection}.md`. Templates exist for: `data-model.md`, `api-contracts.md`, `auth-matrix.md`, `error-catalog.md`, `events-messages.md`, `ui-contracts.md`, `traceability-matrix.md`.
 
 b. Draft the subsection content in memory, applying the TD Scope filter from A2 and the per-subsection field-derivation rules embedded in each template (notably `ui-contracts.md` carries the full 7-bucket classifier + most-restrictive-auth heuristic + opt-out marker registry).
 
-c. **For UI Contracts**, when expanding per-screen fields beyond what the digest in `## UI Inventory` provides (Behaviors *Rendered states*, Behaviors *Interactions*, Accessibility notes, Observations classified per the 7-bucket classifier), use **bounded reads per-screen** of the inventory file. Locate via `Grep -n '^## Screen: '` to get screen section boundaries; bounded Read for the target screen only. Source path is the `**Source:** \`{path}\`` field in the `## UI Inventory` section. Never Read the full inventory file.
+c. **For UI Contracts**, when expanding per-screen fields beyond what the digest in `## UI Inventory` provides (Behaviors *Rendered states*, Behaviors *Interactions*, Accessibility notes, Observations classified per the 7-bucket classifier), use **bounded reads per-screen** of the inventory file. Locate via `search with line numbers '^## Screen: '` to get screen section boundaries; bounded file read for the target screen only. Source path is the `**Source:** \`{path}\`` field in the `## UI Inventory` section. Never read the full inventory file.
 
-d. `Edit` `{target_path}` to insert the new subsection. Edit anchor depends on which subsection number this is:
+d. edit `{target_path}` to insert the new subsection. edit anchor depends on which subsection number this is:
 
 - **First subsection** — replace the placeholder comment:
   - `old_string`: `<!-- Tech Specs subsections will be appended below in Phase A -->`
   - `new_string`: full markdown block of the subsection (heading + content), no trailing horizontal rule.
 - **Subsequent subsection** — anchor on the next top-level heading (`## Dependency Map`), which is unique in the file:
-  - `old_string`: `\n\n---\n\n## Dependency Map`
-  - `new_string`: `\n\n### {NewSubsection}\n\n... (content) ...\n\n---\n\n## Dependency Map`
+  - `old_string`: `\r\n\r\n---\r\n\r\n## Dependency Map`
+  - `new_string`: `\r\n\r\n### {NewSubsection}\r\n\r\n... (content) ...\r\n\r\n---\r\n\r\n## Dependency Map`
 
 This anchoring keeps subsections in canonical order and never requires re-reading the file between Edits.
 
@@ -176,11 +176,11 @@ If none of the subsections apply (and `ui_in_scope: false`), skip A4 entirely an
 
 After A4 finishes (or after the decision to skip A4 entirely) and **before** marking Phase A complete, dispatch any custom rules in `docs/rules/plan-build/`:
 
-1. `Glob docs/rules/plan-build/*.md`. If empty → skip A4.5; proceed to A4.6.
+1. `list docs/rules/plan-build/*.md`. If empty → skip A4.5; proceed to A4.6.
 2. For each file in alphabetic order:
    a. Bounded-read frontmatter. If `status: disabled`, skip silently.
-   b. Full Read + follow body. The body has access to `context.md` (in memory from A1), the plan file `{target_path}` (in memory after A4), and the disk (Bash, Read, Grep, Glob, Edit).
-   c. Hard-fail rules abort: the body injects `<!-- {rule-id}-pending -->` into the plan file (Edit anchored on `## Dependency Map`) **before** emitting `FAILED at step-4-{rule-id}. Written so far: scaffold + Technical Specifications + <!-- {rule-id}-pending -->. Error: ... Next: ...`. Phase A then exits — A4.6 does NOT run; `<!-- phase-a-complete -->` is NOT injected. Gate 10 case 3 (SKILL.md) detects any `<!-- *-pending -->` on the next invocation (SIs sentinel present + phase-a-complete absent) and routes through fresh Phase A1.
+   b. full file read + follow body. The body has access to `context.md` (in memory from A1), the plan file `{target_path}` (in memory after A4), and the disk (run the command, read, search, list, edit).
+   c. Hard-fail rules abort: the body injects `<!-- {rule-id}-pending -->` into the plan file (edit anchored on `## Dependency Map`) **before** emitting `FAILED at step-4-{rule-id}. Written so far: scaffold + Technical Specifications + <!-- {rule-id}-pending -->. Error: ... Next: ...`. Phase A then exits — A4.6 does NOT run; `<!-- phase-a-complete -->` is NOT injected. Gate 10 case 3 (SKILL.md) detects any `<!-- *-pending -->` on the next invocation (SIs sentinel present + phase-a-complete absent) and routes through fresh Phase A1.
    d. Advisory rules log to terminal but do NOT abort.
 
 3. If all rules complete without aborting, proceed to A4.6.
@@ -189,18 +189,18 @@ The body owns suppressions reading from `{target_dir}/suppressions.md`.
 
 ## A4.6. Mark Phase A complete
 
-After A4.5 finishes (no rule aborted), insert the `<!-- phase-a-complete -->` sentinel via a single `Edit`:
+After A4.5 finishes (no rule aborted), insert the `<!-- phase-a-complete -->` sentinel via a single edit:
 
 - `old_string`: `## Dependency Map`
-- `new_string`: `<!-- phase-a-complete -->\n\n## Dependency Map`
+- `new_string`: `<!-- phase-a-complete -->\r\n\r\n## Dependency Map`
 
-This sentinel is the positive signal Gate 10 reads on rerun to confirm Phase A actually reached the end. Without it, Gate 10 routes a rerun back through Phase A (which Write-overwrites the half-built file) — guaranteeing Phase B never reads a partial Tech Specs surface. The `<!-- ccr-pending -->` sentinel from A4.5 (when an abort happened) sits between Tech Specs and `## Dependency Map`; the `Edit` here would not match the same `old_string` since A4.6 only runs when A4.5 passed cleanly (no `ccr-pending` ever co-exists with `phase-a-complete`).
+This sentinel is the positive signal Gate 10 reads on rerun to confirm Phase A actually reached the end. Without it, Gate 10 routes a rerun back through Phase A (which write-overwrites the half-built file) — guaranteeing Phase B never reads a partial Tech Specs surface. The `<!-- ccr-pending -->` sentinel from A4.5 (when an abort happened) sits between Tech Specs and `## Dependency Map`; the edit here would not match the same `old_string` since A4.6 only runs when A4.5 passed cleanly (no `ccr-pending` ever co-exists with `phase-a-complete`).
 
-## A5. Pause point — AskUserQuestion
+## A5. Pause point — pergunte ao usuário e espere a resposta
 
-After Tech Specs are written, dispatch `AskUserQuestion` with two options:
+After Tech Specs are written, pergunte ao usuário e espere a resposta, apresentando duas opções:
 
-- **Continue now (Phase B in this session)** — Read `.claude/skills/plan-build/phase-b.md` and proceed immediately to Phase B; the in-memory context.md from A1 carries over, no re-reads. Phase B's B1 step is a no-op in this same-session continuation path.
+- **Continue now (Phase B in this session)** — read `.agents/skills/plan-build/phase-b.md` and proceed immediately to Phase B; the in-memory context.md from A1 carries over, no re-reads. Phase B's B1 step is a no-op in this same-session continuation path.
 - **Stop here (resume later)** — exit cleanly; emit the partial-artifact message defined in SKILL.md § "Output contract → Phase A pause".
 
-If the user chose "Continue now" → Read `phase-b.md` and fall through into Phase B in the same run.
+If the user chose "Continue now" → read `phase-b.md` and fall through into Phase B in the same run.

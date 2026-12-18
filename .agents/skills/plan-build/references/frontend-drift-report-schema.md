@@ -84,8 +84,8 @@ Suffix conventions on TOC bullets (computed deterministically from the H3 sectio
 | Status | Decision verb | Suffix |
 |--|--|--|
 | `alinhado` | `skip` | _(none)_ |
-| `drift menor` / `drift relevante` | `auto-Edit` (single specifics bullet) | _(none)_ |
-| `drift menor` / `drift relevante` | `auto-Edit` (N>1 specifics bullets) | `(N changes)` |
+| `drift menor` / `drift relevante` | `auto-edit` (single specifics bullet) | _(none)_ |
+| `drift menor` / `drift relevante` | `auto-edit` (N>1 specifics bullets) | `(N changes)` |
 | `drift menor` / `drift relevante` | `exception` | `(exception)` |
 | `drift relevante` | `CONFLICT` | `(CONFLICT)` |
 | `componente ausente` | `create` | `(create)` |
@@ -123,10 +123,10 @@ One of 5 valid verbs. The Status determines which subset is permitted. Each Deci
 | Verb | Permitted on Status | Body shape | Meaning |
 |--|--|--|--|
 | `skip` | `alinhado` | inline (no nested bullets) | No action; SI-Xa treats as no-op |
-| `auto-Edit` | `drift menor`, `drift relevante` | bulleted (≥1 nested specifics) | SI-Xa applies one Edit on the named DS file per nested bullet. Each bullet is one of the 3 forms in § "Naming constraint" below (exact retune / alias retune / additive). Multi-dimension drift (e.g., `size` + `padding` + `gap` all drifted) renders as multiple bullets, one per dimension |
+| `auto-edit` | `drift menor`, `drift relevante` | bulleted (≥1 nested specifics) | SI-Xa applies one edit on the named DS file per nested bullet. Each bullet is one of the 3 forms in § "Naming constraint" below (exact retune / alias retune / additive). Multi-dimension drift (e.g., `size` + `padding` + `gap` all drifted) renders as multiple bullets, one per dimension |
 | `exception` | `drift menor`, `drift relevante` | bulleted (1 nested `reason:` bullet) | Explicit no-action with required justification; SI-Xa treats as no-op |
 | `create` | `componente ausente` | bulleted (1 nested `source:` bullet) | SI-Xa creates the file (icon, component); the `source:` bullet describes provenance (e.g., `from Figma asset (asset name/role)`) |
-| `CONFLICT` | `drift relevante` only | bulleted (`**Note:**` + `**Verb body:**` sub-section) | Informational classification combined with a concrete sub-decision. The `**Note:**` bullet is human-readable context (audit-owned, NOT user-editable); the `**Verb body:**` sub-section nests its own verb (`auto-Edit` or `exception` only — `create`/`skip` categorically incompatible with `drift relevante`) followed by nested specifics. Default verb body is `auto-Edit` form 3 (additive) per § "Naming constraint" below — retune (forms 1 + 2) is structurally unsafe in CONFLICT cases because it modifies existing variants and could break the prior screen. User may override at the file-based checkpoint |
+| `CONFLICT` | `drift relevante` only | bulleted (`**Note:**` + `**Verb body:**` sub-section) | Informational classification combined with a concrete sub-decision. The `**Note:**` bullet is human-readable context (audit-owned, NOT user-editable); the `**Verb body:**` sub-section nests its own verb (`auto-edit` or `exception` only — `create`/`skip` categorically incompatible with `drift relevante`) followed by nested specifics. Default verb body is `auto-edit` form 3 (additive) per § "Naming constraint" below — retune (forms 1 + 2) is structurally unsafe in CONFLICT cases because it modifies existing variants and could break the prior screen. User may override at the file-based checkpoint |
 
 Canonical shapes by verb (rendered under the H3 of one component):
 
@@ -142,7 +142,7 @@ Canonical shapes by verb (rendered under the H3 of one component):
 ### {path} — {ComponentName}
 
 - **Status:** drift relevante
-- **Decision:** `auto-Edit`
+- **Decision:** `auto-edit`
   - retune size: default per Figma 'md' demand — h-9 → h-10
   - retune padding: default — px-3 → px-4
   - retune gap: default — gap-2 → gap-3
@@ -173,7 +173,7 @@ Canonical shapes by verb (rendered under the H3 of one component):
 - **Status:** drift relevante
 - **Decision:** `CONFLICT`
   - **Note:** divergent demand vs prior signup screen — current screen demands `size: lg`, prior demanded `size: md`
-  - **Verb body:** `auto-Edit`
+  - **Verb body:** `auto-edit`
     - +size 'lg' from Figma demand
 - **Prior:** "additive +size 'md' at SI-02.7.0"
 ```
@@ -183,13 +183,13 @@ Canonical shapes by verb (rendered under the H3 of one component):
 | Status | Default verb | Default body shape | User override |
 |--|--|--|--|
 | `alinhado` | `skip` | inline | rarely needed |
-| `drift menor` | `auto-Edit` | ≥1 specifics bullet, per § Naming constraint | can override verb to `exception` (preserves existing value) — must add `reason:` bullet |
-| `drift relevante` | `auto-Edit` | ≥1 specifics bullet, per § Naming constraint — try retune (exact-name OR alias-mapped) before falling back to additive (see /implement SKILL.md sub-step 4 for algorithm). On cross-screen divergence the verb is upgraded to `CONFLICT` with `**Note:**` + `**Verb body:**` sub-section | can override verb to `exception` (with `reason:` bullet); for CONFLICT rows can override the inner `**Verb body:**` to a different verb/specifics; warning: overriding to `exception` or to retune in CONFLICT may break visual fidelity or prior screens |
+| `drift menor` | `auto-edit` | ≥1 specifics bullet, per § Naming constraint | can override verb to `exception` (preserves existing value) — must add `reason:` bullet |
+| `drift relevante` | `auto-edit` | ≥1 specifics bullet, per § Naming constraint — try retune (exact-name OR alias-mapped) before falling back to additive (see /implement SKILL.md sub-step 4 for algorithm). On cross-screen divergence the verb is upgraded to `CONFLICT` with `**Note:**` + `**Verb body:**` sub-section | can override verb to `exception` (with `reason:` bullet); for CONFLICT rows can override the inner `**Verb body:**` to a different verb/specifics; warning: overriding to `exception` or to retune in CONFLICT may break visual fidelity or prior screens |
 | `componente ausente` | `create` | 1 `source:` bullet | rarely overridden |
 
-### Naming constraint for `auto-Edit` specifics bullets
+### Naming constraint for `auto-edit` specifics bullets
 
-Each specifics bullet under `auto-Edit` (and under the `**Verb body:**` of a CONFLICT) carries one drift-resolution string. Variant / size / prop / state names within these strings MUST be byte-derived from the Figma component property values returned by `get_design_context` (the audit-SI's primary input). Inventing names from screen context — screen slug, route name, feature name, business domain (e.g., `'auth'`, `'login'`, `'signup'`, `'checkout'`) — is **forbidden**.
+Each specifics bullet under `auto-edit` (and under the `**Verb body:**` of a CONFLICT) carries one drift-resolution string. Variant / size / prop / state names within these strings MUST be byte-derived from the Figma component property values returned by `get_design_context` (the audit-SI's primary input). Inventing names from screen context — screen slug, route name, feature name, business domain (e.g., `'auth'`, `'login'`, `'signup'`, `'checkout'`) — is **forbidden**.
 
 Three valid forms per bullet (consumer skill `/implement` tries them in order; first match wins):
 
@@ -214,7 +214,7 @@ Two valid forms:
 
 **Discriminator (drop vs retune) — concrete rule:**
 
-- **Drop** when ALL three conditions hold: (1) the audit's primary `auto-Edit` for the same property uses a project-level dual-mode token (a custom property with light + dark resolutions defined in `globals.css` or equivalent — e.g., `--input-background`); (2) the existing `<variant>:` utility's variant prefix scopes the same mode the dual-mode token already covers (e.g., `dark:` ↔ token's dark resolution); (3) the dual-mode token's resolution in that mode differs from (or replaces the role of) the variant utility's value. Together this means: the project chose the token-paradigm to cover the mode; the `<variant>:` opinion is a stale residual from the library scaffold (typical with `npx shadcn add`) that would override the token via specificity. Emit `drop variant override:`.
+- **Drop** when ALL three conditions hold: (1) the audit's primary `auto-edit` for the same property uses a project-level dual-mode token (a custom property with light + dark resolutions defined in `globals.css` or equivalent — e.g., `--input-background`); (2) the existing `<variant>:` utility's variant prefix scopes the same mode the dual-mode token already covers (e.g., `dark:` ↔ token's dark resolution); (3) the dual-mode token's resolution in that mode differs from (or replaces the role of) the variant utility's value. Together this means: the project chose the token-paradigm to cover the mode; the `<variant>:` opinion is a stale residual from the library scaffold (typical with `npx shadcn add`) that would override the token via specificity. Emit `drop variant override:`.
 - **Retune** when the variant utility scopes a state OTHER than the one a dual-mode token covers — typically `hover:`, `focus:`, `focus-visible:`, `aria-invalid:`, `data-[state=...]:`, etc. — and Figma's resolved value for that state diverges from the existing one. The state semantics are kept; only the value flips. Emit `retune variant override:`.
 
 In practice: `dark:` variants paired with a dual-mode token → drop. State variants (`hover:`, `focus:`, `aria-*:`, `data-*:`) → retune (or skip if value matches).
@@ -223,7 +223,7 @@ In practice: `dark:` variants paired with a dual-mode token → drop. State vari
 
 **Application semantics in SI-Xa:** `drop variant override:` → remove the named utility from the class string. `retune variant override:` → replace the named utility's value while keeping its variant prefix. Both are mechanical Edits on the cited DS file.
 
-The post-edit variant-conflict guard in SI-Xa (consumer skill `/implement` § SI-Xa sub-step 2 "Post-edit variant-conflict guard") provides defense-in-depth: if SI-Xa applies a base-form `auto-Edit` AND the file has a sibling variant utility on the same property AND the Drift Report does NOT carry a corresponding `drop variant override:` / `retune variant override:` bullet, SI-Xa halts and asks the user to resolve. This catches drift that the audit's regex enumeration missed.
+The post-edit variant-conflict guard in SI-Xa (consumer skill `/implement` § SI-Xa sub-step 2 "Post-edit variant-conflict guard") provides defense-in-depth: if SI-Xa applies a base-form `auto-edit` AND the file has a sibling variant utility on the same property AND the Drift Report does NOT carry a corresponding `drop variant override:` / `retune variant override:` bullet, SI-Xa halts and asks the user to resolve. This catches drift that the audit's regex enumeration missed.
 
 ### `**Prior:**`
 
@@ -232,9 +232,9 @@ One of 4 lifecycle states (rendered as a single inline bullet — Prior never ha
 | Prior format | Meaning |
 |--|--|
 | `_(none)_` | First-time appearance in this phase; no cross-screen lineage |
-| `"<prior decision summary> at SI-NN.X.0 honored"` | Current outcome reproduces prior decision (no divergence); status is `alinhado` because file already reflects the prior `auto-Edit` |
+| `"<prior decision summary> at SI-NN.X.0 honored"` | Current outcome reproduces prior decision (no divergence); status is `alinhado` because file already reflects the prior `auto-edit` |
 | `"<prior summary> at SI-NN.X.0"` | Current diverges from prior outcome; this component's Decision verb is `CONFLICT` (see § Decision) |
-| `"exception at SI-NN.X.0 — '<reason>'"` | Prior decision was `exception` (no auto-Edit was applied; file in original state). The component is reclassified standalone via the discriminator; lineage is informational only, no CONFLICT framing |
+| `"exception at SI-NN.X.0 — '<reason>'"` | Prior decision was `exception` (no auto-edit was applied; file in original state). The component is reclassified standalone via the discriminator; lineage is informational only, no CONFLICT framing |
 
 The `SI-NN.X.0` reference points at the **source audit-SI** that recorded the prior decision (e.g., `SI-02.7.0` if signup screen recorded the original decision and login screen is now consulting it). The audit-SI ID is the unique cross-screen reference key.
 
@@ -259,7 +259,7 @@ Between the audit-SI completing and SI-Xa starting, `/implement` pauses with `Se
 
 ### Editable fields
 
-- `**Decision:**` verb (the backticked word: `skip` / `auto-Edit` / `exception` / `create` / `CONFLICT`)
+- `**Decision:**` verb (the backticked word: `skip` / `auto-edit` / `exception` / `create` / `CONFLICT`)
 - Decision specifics bullets nested under the Decision (add, remove, modify text)
 - Inside `CONFLICT`: the `**Verb body:**` verb + its own nested specifics
 - Inside `exception`: the `reason:` bullet text
@@ -281,18 +281,18 @@ The verb chosen by the user MUST be permitted by the component's Status (per § 
 | Status | Verbs valid as user override |
 |--|--|
 | `alinhado` | `skip` only (other verbs incompatible — file matches Figma, no action needed) |
-| `drift menor` | `auto-Edit` or `exception` |
-| `drift relevante` | `auto-Edit`, `exception`, or `CONFLICT` (CONFLICT only valid if `prior_decisions` originally diverged for this component — user cannot manufacture CONFLICT) |
+| `drift menor` | `auto-edit` or `exception` |
+| `drift relevante` | `auto-edit`, `exception`, or `CONFLICT` (CONFLICT only valid if `prior_decisions` originally diverged for this component — user cannot manufacture CONFLICT) |
 | `componente ausente` | `create` only (no other verb makes sense — file doesn't exist on disk) |
 
 If the user wants to invert the audit's `drift relevante` to "preserve existing", they switch verb to `exception` + add `reason:` bullet — they CANNOT switch to `skip` (skip means "no drift", which contradicts the Status).
 
 ### Common override patterns
 
-1. **"Preserve existing value"** → change `auto-Edit` to `exception` + add `reason:` bullet documenting why divergence is intentional.
-2. **"Tune the auto-Edit differently"** → keep `auto-Edit` verb, modify the text of one or more specifics bullets.
-3. **"Accept retune risk in CONFLICT"** → in a CONFLICT row, change the `**Verb body:**` verb from default `auto-Edit` form 3 (additive) to form 1/2 (retune existing/aliased) — accepting that the prior screen's visuals may break and would need a separate fix.
-4. **"Audit missed a drift dimension"** → if the omitted dimension stays within the same status, add a bullet under `auto-Edit`. If it would change Status (e.g., reveal a `componente ausente` row that was wrongly classified `alinhado`), re-run the audit — don't hand-edit.
+1. **"Preserve existing value"** → change `auto-edit` to `exception` + add `reason:` bullet documenting why divergence is intentional.
+2. **"Tune the auto-edit differently"** → keep `auto-edit` verb, modify the text of one or more specifics bullets.
+3. **"Accept retune risk in CONFLICT"** → in a CONFLICT row, change the `**Verb body:**` verb from default `auto-edit` form 3 (additive) to form 1/2 (retune existing/aliased) — accepting that the prior screen's visuals may break and would need a separate fix.
+4. **"Audit missed a drift dimension"** → if the omitted dimension stays within the same status, add a bullet under `auto-edit`. If it would change Status (e.g., reveal a `componente ausente` row that was wrongly classified `alinhado`), re-run the audit — don't hand-edit.
 
 ### Failure mode
 
@@ -300,6 +300,6 @@ If SI-Xa parsing detects malformed structure (verb not in 5-verb enum, verb inco
 
 **Additional runtime halt — uncovered variant sibling.** Beyond parsing failures, SI-Xa also halts at runtime when its **post-edit variant-conflict guard** finds a sibling variant utility in the DS file that the Drift Report did not enumerate (no matching `drop variant override:` / `retune variant override:` bullet for it). This is a separate halt class with a different fix path: the user resolves ad-hoc (drop, retune, or keep) and SI-Xa records the choice in the per-SI completion report's `Updated existing DS:` annotation — the Drift Report file itself is NOT modified retroactively. See consumer skill `/implement` § SI-Xa sub-step 2 "Post-edit variant-conflict guard" for the full guard semantics.
 
-The override is **file-based**, not prompt-based. No `AskUserQuestion` per component; markdown editing is the override mechanism. This produces a git-diffable artifact of the user's design choices.
+The override is **file-based**, not prompt-based. Do not ask the user about each component separately; markdown editing is the override mechanism. This produces a git-diffable artifact of the user's design choices.
 
 ---

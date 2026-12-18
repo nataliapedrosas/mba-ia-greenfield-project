@@ -1,7 +1,6 @@
 ---
 name: decide
 description: "Front-door for free-text decision needs. Triages user input against existing technical decisions, then routes to one of three branches: Revision (parameter change in existing decided TD), Supersede (Option letter change requires new TD), or Greenfield (no relevant TD exists). Trigger phrases: 'tem decisão sobre X?', 'quero mudar Y', 'preciso decidir Z', 'já decidimos sobre...', 'mudou o caminho/parâmetro/threshold de...', any free-text input describing a need that may or may not be covered by a TD. For structured phase research, use /research <phase> directly. For pipeline-stage operations on known scopes, use /plan-context, /plan-validate, /plan-resolve, /plan-build directly."
-disable-model-invocation: true
 ---
 
 # Decide
@@ -27,7 +26,7 @@ If the input is a phase reference (`phase NN`, `phase-NN-slug`, integer NN match
 
 ### Step 1 — Triagem via `decisions-correlator`
 
-Dispatch the existing `decisions-correlator` subagent (already used by `/plan-context`) with:
+Dispatch the existing `decisions-correlator` custom agent (already used by `/plan-context`) with:
 
 - `mode`: `task` (matches the broader-pool semantics — searches all decisions docs except the current target's own; here there is no "own" doc, so all candidates are eligible)
 - `identifier`: a synthetic placeholder slug like `_decide-triage` (the agent reports this in its filter trace; it does not need a real file)
@@ -39,7 +38,7 @@ _Note: this is the first runtime path that uses `decisions-correlator` with a sy
 
 Capture the agent's filter trace as proof-of-iteration. Surface it inline in the response so the user sees what was considered.
 
-### Step 2 — Disambiguação via `AskUserQuestion`
+### Step 2 — Disambiguação via `pergunte ao usuário e espere a resposta`
 
 Present the **top-3** candidates from the shortlist (or fewer if the agent returned <3). Even when the top match has clear high confidence, show 3 to give the user visibility into competing candidates and a chance to redirect.
 
@@ -51,9 +50,9 @@ Format each candidate option with:
 
 Always include a 4th option: `"Nenhum — criar novo TD"`.
 
-The `AskUserQuestion` is single-select with these 4 options (3 candidates + "Nenhum").
+Pergunte ao usuário e espere a resposta with a single choice among these 4 options (3 candidates + "Nenhum").
 
-When the user picks a candidate, **first verify the TD's status** via bounded grep on its decisions doc (`Grep -n '^### TD-NN:' <file>` to locate the TD's range, then bounded `Read` of that range). Find the `**Decision:**` line:
+When the user picks a candidate, **first verify the TD's status** via bounded grep on its decisions doc (`search with line numbers '^### TD-NN:' <file>` to locate the TD's range, then bounded read of that range). Find the `**Decision:**` line:
 
 - If `**Decision:**` is `_[pending]_` → abort with: `"TD-NN está pending — rode /plan-validate <scope> para surfaceear o OQ-N do TD pending, depois /plan-resolve <scope> para preencher a decisão. /decide só opera sobre TDs já decididos: pending TDs não suportam Revision (não há decisão a revisar) nem Reaffirm (não há decisão a reafirmar). Pular /plan-validate antes de /plan-resolve cai em 'validation.md is already clean — nothing to resolve' se o TD nunca foi surfaced como issue."`. Skill terminates without further questions.
 - Otherwise (TD has a decided Option letter) → ask a follow-up question to classify the action:
@@ -73,17 +72,17 @@ Based on the answer in Step 2, route to one of:
 
 #### Revision branch
 
-- **Constraint:** `AskUserQuestion` is choice-based — does NOT support free-form text input.
+- **Constraint:** ask the user to choose from the listed options; do not expect free-form text input.
 - **Mechanism:**
   1. Generate a **draft** `**Revisions:**` block entry using:
-     - `date` = today's date via `Bash 'date +%F'` (no user input).
+     - `date` = today's date via `run the command `date +%F`` (no user input).
      - `one-liner` = inferred from the user's initial `/decide "..."` input + the affected TD's topic. Concise, ≤150 chars.
      - `rationale` = inferred from contextual cues (TD's existing prose, user's input phrasing, surrounding code if obviously relevant). Brief, factual.
-  2. Show the draft inline in the assistant response (not via `AskUserQuestion`) so the user sees the full proposed block.
-  3. Issue a final `AskUserQuestion` with 2 options:
-     - `[Aceitar e gravar]` — apply the Edit
-     - `[Cancelar — vou editar manualmente]` — abort, no Edit
-  4. On accept, locate the target TD in its decisions doc and Edit. Anchor priority (first present wins, since `**Libraries:**` is OPTIONAL — `plan-resolve/SKILL.md:138` only adds it when the chosen Option implies specific libraries; TDs decided via inline-create in task mode without library implications have NO Libraries line):
+  2. Show the draft inline in the assistant response (not via `pergunte ao usuário e espere a resposta`) so the user sees the full proposed block.
+  3. Issue a final `pergunte ao usuário e espere a resposta` with 2 options:
+     - `[Aceitar e gravar]` — apply the file edit
+     - `[Cancelar — vou editar manualmente]` — abort, no edit
+  4. On accept, locate the target TD in its decisions doc and edit. Anchor priority (first present wins, since `**Libraries:**` is OPTIONAL — `plan-resolve/SKILL.md:138` only adds it when the chosen Option implies specific libraries; TDs decided via inline-create in task mode without library implications have NO Libraries line):
      - Find `**Decision:**` line within the TD's range — always present in a decided TD (this is the gate that brought us here).
      - **Anchor case 1 — Revisions block already exists.** Append a new bullet at the end of the existing `**Revisions:**` block. Locate the block via bounded grep; the block ends at the next blank line OR `---` separator OR next `**` field, whichever comes first.
      - **Anchor case 2 — no Revisions block, but Libraries line exists.** Insert a new `**Revisions:**` block after `**Libraries:**` with a blank line before the heading.
@@ -100,7 +99,7 @@ Based on the answer in Step 2, route to one of:
   Próximo passo: rode /research <slug-sugerido> para criar o novo TD substituto.
 
   Passe ao /research o seguinte contexto via prompt:
-    "Esta pesquisa supersedará <slug-antigo>/TD-NN — Option <X> (<nome>).
+    "Esta pesquisa supersedará <slug-antigo>/TD-NN — Option <X> (nome da opção).
      Considere o trade-off da escolha anterior e a nova necessidade: <user input>."
 
   Após o /research completar (o novo doc fica em docs/decisions/technical-decisions-<slug-sugerido>.md
@@ -111,7 +110,7 @@ Based on the answer in Step 2, route to one of:
                                           via mkdir -p; orphan ad-hoc com related_phases: []
                                           é aceito como task scope)
       /plan-validate <slug-sugerido>    ← surface o pending TD novo como issue
-      /plan-resolve <slug-sugerido>     ← AskUserQuestion no pending TD; ao escolher a opção
+      /plan-resolve <slug-sugerido>     ← pergunte ao usuário e espere a resposta no pending TD; ao escolher a opção
                                           recomendada, plan-resolve lê o "supersedes <slug-antigo>/TD-NN"
                                           do heading + Notes do novo TD e injeta o marker
                                           <!-- status: superseded-by: <slug-novo>/TD-NN --> no TD antigo
@@ -122,7 +121,7 @@ Based on the answer in Step 2, route to one of:
   ```
 
   - Substitute `<slug-sugerido>` with a kebab-case slug derived from the user input (e.g., `auth-refresh-grace-period`, `openapi-spec-codegen`).
-  - Substitute `<slug-antigo>/TD-NN`, `<X>`, `<nome>`, and `<user input>` with the actual values.
+  - Substitute `<slug-antigo>/TD-NN`, `<X>`, `nome da opção`, and `<user input>` with the actual values.
 
 #### Greenfield branch
 
@@ -142,15 +141,15 @@ Based on the answer in Step 2, route to one of:
 
 ### Step 4 — Impact report (Revision branch only)
 
-Generate a dynamic impact report listing **only** the next steps with real triggers. This runs only after a successful Revision Edit.
+Generate a dynamic impact report listing **only** the next steps with real triggers. This runs only after a successful Revision edit.
 
 #### Discovery — which scopes are affected
 
 ```
-Glob 'docs/{phases,tasks}/*/context.md'
+list files matching 'docs/{phases,tasks}/*/context.md'
 ```
 
-For each match, bounded `Read` of the top frontmatter block only (`---` ... `---`). Parse the `sources_mtime` mapping. A scope is "affected" iff the path of the TD's decision doc (the one just edited) appears as a key in `sources_mtime`.
+For each match, bounded read of the top frontmatter block only (`---` ... `---`). Parse the `sources_mtime` mapping. A scope is "affected" iff the path of the TD's decision doc (the one just edited) appears as a key in `sources_mtime`.
 
 #### Sections to emit
 
@@ -163,7 +162,7 @@ For each affected scope, emit applicable subsections:
 - **E. Pipeline (rode na ordem, conforme aplicável):**
   - `/plan-context <scope>` — emit when context.md exists for the scope and cited the doc in `sources_mtime`. Refreshes context.md to reflect the Revision.
   - `/plan-validate <scope>` — emit as sanity check companion to plan-context.
-  - `/plan-resolve <scope>` — emit only if the Revision changed the `**Libraries:**` line of the TD (compare pre/post Edit). Resolve will refresh `library-refs.md` via Context7.
+  - `/plan-resolve <scope>` — emit only if the Revision changed the `**Libraries:**` line of the TD (compare pre/post edit). Resolve will refresh `library-refs.md` via Context7.
   - `/plan-build <scope>` — emit only if a plan file exists in the scope dir AND grep of the affected parameter in the plan's SIs returns ≥1 match. Skill explicitly notes that `/plan-build` will operate in append-mode (per `plan-build/SKILL.md`).
 
 The skill **only suggests**; it never invokes another skill automatically. The user copy-pastes the next command.
@@ -206,14 +205,14 @@ If a section has zero items, omit it entirely (no "Nothing to do" placeholders).
 Estas decisões orientaram o design do skill. Não voltam a ser pergunta:
 
 - **Triagem zero matches** → top-3 mostrado mesmo com low-confidence; usuário pode escolher um ou criar novo.
-- **Múltiplos matches** → AskUserQuestion single-select com escape "criar novo"; multi-select não suportado.
+- **Múltiplos matches** → pergunte ao usuário e espere a resposta single-select com escape "criar novo"; multi-select não suportado.
 - **Migração de docs antigos** → forward-only; pre-2026-04-27 é histórico opaco.
 - **Impact report seção E** é dinâmica; lista APENAS stages com gatilho real.
 
 ## Hard rules
 
-- **Single-select only.** AskUserQuestion is choice-based; if multiple TDs are co-affected, the user invokes `/decide` once per TD. Multi-select adds complexity for <10% of cases.
-- **No free-form text input via AskUserQuestion.** Drafts are inferred and shown inline; user confirms via Aceitar/Cancelar binary.
+- **Single-select only.** ask the user to choose from the listed options; if multiple TDs are co-affected, the user invokes `/decide` once per TD. Multi-select adds complexity for <10% of cases.
+- **No free-form text input pergunte ao usuário e espere a resposta.** Drafts are inferred and shown inline; user confirms via Aceitar/Cancelar binary.
 - **No skill-to-skill delegation.** Supersede and Greenfield branches abort with copy-paste instructions; the user invokes `/research` explicitly.
 - **No automatic pipeline chaining.** Impact report (Step 4) lists suggestions; `/decide` never invokes `/plan-context`, `/plan-build`, etc. on the user's behalf.
 - **Forward-only migration.** TDs created before 2026-04-28 (the date this skill landed) are treated as opaque history; absence of a `**Revisions:**` block does NOT mean "never changed", just "not structured before". (The Revisions/Supersede design itself was discussed on 2026-04-27 — the grill session date — but the skill became user-invocable only on 2026-04-28 when the implementation shipped.)

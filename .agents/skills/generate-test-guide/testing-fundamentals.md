@@ -75,7 +75,7 @@ E2E         → is the HTTP contract correct?            real or fake systems, r
 > TestClient) to exercise the full request-to-response chain. True multi-service or
 > browser-based end-to-end tests are a separate concern not covered by this layer.
 
-| Layer | Write when | Skip when |
+| Layer | write when | Skip when |
 |-------|------------|-----------|
 | **Unit** | Functions with conditionals, calculations, domain rules, state machines | No branching; any external system access (use integration instead) |
 | **Integration** | Any service that crosses a system boundary — DB, HTTP client, queue, email, cache | Logic already covered by unit; HTTP contract concerns (use E2E instead) |
@@ -122,7 +122,7 @@ E2E         → is the HTTP contract correct?            real or fake systems, r
 
 ## Principles
 
-- Read the actual test code — don't judge by name alone
+- read the actual test code — don't judge by name alone
 - Apply the criteria consistently — if a test matches NOT worth testing and doesn't match Worth testing, remove it
 - Respect project conventions (test configs, directory structure)
 - The test pyramid is a guideline, not a law — if logic lives in API handlers, integration tests may matter more than unit tests

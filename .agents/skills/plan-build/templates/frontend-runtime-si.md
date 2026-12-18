@@ -1,6 +1,6 @@
 # Template: Frontend Runtime SI blocks
 
-Read by Phase B step B4 when emitting SIs derived from a `### Frontend Runtime → ####` subsection. One TD subsection produces ≥1 plain SI: 1 Setup SI + N Migration SIs (one per Migração table row in the subsection) + 1 optional Verification SI (when Verificação requires testing not already covered by Setup/Migration ACs).
+read by Phase B step B4 when emitting SIs derived from a `### Frontend Runtime → ####` subsection. One TD subsection produces ≥1 plain SI: 1 Setup SI + N Migration SIs (one per Migração table row in the subsection) + 1 optional Verification SI (when Verificação requires testing not already covered by Setup/Migration ACs).
 
 Do NOT read this file when no TD in scope has `Renders in: frontend-runtime` (explicit OR default-by-inference per `phase-a.md` § A2).
 
@@ -41,7 +41,7 @@ Do NOT read this file when no TD in scope has `Renders in: frontend-runtime` (ex
 
 **Technical actions:** (≤5 actions per file)
 
-1. Read `{file}` → identify the current behavior pattern (per Migração row "Current behavior" cell).
+1. read `{file}` → identify the current behavior pattern (per Migração row "Current behavior" cell).
 2. Refactor `{file}` to apply the new pattern (per Migração row "Required change" cell). Field-name verbatim invariant (F2 protection) applies to any field/endpoint/lib name copied from the spec.
 3. {Optional 3rd action — update related test files when the refactor changes test surface}.
 

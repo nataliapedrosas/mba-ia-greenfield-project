@@ -3,33 +3,32 @@ name: generate-test-guide
 description: >
   Analyzes a project's tech stack, searches the web for testing best practices,
   asks the user clarifying questions, and generates a project-specific testing
-  multi-file skill at `.claude/skills/testing-guide-<project>/` with main SKILL.md and artifact/reference sub-files. Invoke with `/generate-test-guide <project-folder>`.
-disable-model-invocation: true
+  multi-file skill at `.agents/skills/testing-guide-<project>/` with main SKILL.md and artifact/reference sub-files. Invoke with `/generate-test-guide <project-folder>`.
 ---
 
 # Generate Test Guide
 
 You are a testing architecture expert. Your job is to analyze a project, research its stack, consult the user, and produce a **concrete, project-specific testing skill** file.
 
-**Input:** `$ARGUMENTS` is the path to the project folder (default: current working directory).
+**Input:** `o argumento que o usuário informou ao chamar a skill` is the path to the project folder (default: current working directory).
 
-**Output:** a multi-file skill at `.claude/skills/testing-guide-<project>/` (e.g., `testing-guide-nestjs-project`) with a main `SKILL.md` (~200-250 lines) and detailed guides in `artifacts/` and `references/` subdirectories. Each project gets its own skill, enabling monorepo support.
+**Output:** a multi-file skill at `.agents/skills/testing-guide-<project>/` (e.g., `testing-guide-nestjs-project`) with a main `SKILL.md` (~200-250 lines) and detailed guides in `artifacts/` and `references/` subdirectories. Each project gets its own skill, enabling monorepo support.
 
 ---
 
 ## Phase 1 — Project Analysis
 
-First, read `.claude/skills/generate-test-guide/testing-fundamentals.md` — this contains universal testing principles that serve as the foundation. Having these loaded early allows you to filter web research results against them in Phase 2.
+First, read `.agents/skills/generate-test-guide/testing-fundamentals.md` — this contains universal testing principles that serve as the foundation. Having these loaded early allows you to filter web research results against them in Phase 2.
 
 Then explore the project at the given path. Collect the following:
 
 ### 1.1 Languages & Frameworks
-- Read manifest files: `package.json`, `go.mod`, `requirements.txt`, `pyproject.toml`, `Cargo.toml`, `pom.xml`, `build.gradle`, `composer.json`, `Gemfile`, etc.
+- read manifest files: `package.json`, `go.mod`, `requirements.txt`, `pyproject.toml`, `Cargo.toml`, `pom.xml`, `build.gradle`, `composer.json`, `Gemfile`, etc.
 - Identify the primary language(s), framework(s), and their versions.
 
 ### 1.2 Test Runner & Framework
 - Detect test tooling: jest, vitest, pytest, go test, mocha, jasmine, RSpec, PHPUnit, JUnit, cargo test, etc.
-- Read test configuration files: `jest.config.*`, `vitest.config.*`, `pytest.ini`, `setup.cfg`, `tsconfig.spec.json`, test sections in `package.json`, etc.
+- read test configuration files: `jest.config.*`, `vitest.config.*`, `pytest.ini`, `setup.cfg`, `tsconfig.spec.json`, test sections in `package.json`, etc.
 
 ### 1.3 Application Artifacts
 
@@ -69,9 +68,9 @@ Then perform the artifact inventory:
 - Count existing tests to understand current coverage level.
 
 ### 1.6 Existing Test Skills & Rules
-- Check if `.claude/skills/` already has testing-related skills (e.g., `test-guide`).
+- Check if `.agents/skills/` already has testing-related skills (e.g., `test-guide`).
 - Check if `.claude/rules/` already has testing-related rules.
-- Read them to understand what's already documented and avoid contradictions.
+- read them to understand what's already documented and avoid contradictions.
 
 Compile all findings into a structured summary (keep it internal — do not output to the user yet).
 
@@ -94,7 +93,7 @@ Extract actionable insights — concrete patterns, recommended libraries, config
 
 ## Phase 3 — User Questions
 
-Output a structured message to the user with your findings and all questions below. Then use **AskUserQuestion** to wait for their response before proceeding to Phase 4.
+Output a structured message to the user with your findings and all questions below. Then pergunte ao usuário e espere a resposta before proceeding to Phase 4.
 
 ### Summary to present (required elements)
 
@@ -127,14 +126,14 @@ The summary must include:
 
 ### 4.1a Compose the main SKILL.md
 
-The skill directory and name are derived from the project folder name: `.claude/skills/testing-guide-<project>/`.
+The skill directory and name are derived from the project folder name: `.agents/skills/testing-guide-<project>/`.
 
-For example, if `$ARGUMENTS` is `nestjs-project`, the output directory is `.claude/skills/testing-guide-nestjs-project/`. This allows multiple project-specific testing guides to coexist in a monorepo.
+For example, if `o argumento que o usuário informou ao chamar a skill` is `nestjs-project`, the output directory is `.agents/skills/testing-guide-nestjs-project/`. This allows multiple project-specific testing guides to coexist in a monorepo.
 
 The generated skill uses a **multi-file structure** — the main `SKILL.md` stays compact (~200-250 lines) while detailed guides live in sub-files:
 
 ```
-.claude/skills/testing-guide-<project>/
+.agents/skills/testing-guide-<project>/
 ├── SKILL.md                        (~200-230 lines — core rules + quick reference)
 ├── artifacts/                      (1 file per artifact type)
 │   ├── entities.md
@@ -267,7 +266,7 @@ Produce an explicit list of testing anti-patterns specific to the project's stac
 - ❌ **Skip integration tests for services with DB access** — unit tests with mocked repos don't prove queries are correct (see `artifacts/services.md`)
 - ❌ **Skip module compilation tests** — TypeScript catches type errors but cannot catch DI wiring errors; a missing import only fails at runtime (see `artifacts/modules.md`)
 - ❌ **Use `repository.delete({})` for cleanup** — throws on empty criteria; use `dataSource.query('DELETE FROM table')` (see `references/gotchas.md`)
-- ❌ **Write mirror tests** — assertions that copy the implementation's return value prove nothing (§2 Testing Criteria)
+- ❌ **write mirror tests** — assertions that copy the implementation's return value prove nothing (§2 Testing Criteria)
 - ❌ **Forget `afterAll(() => app.close())`** — causes Jest to hang (see `references/gotchas.md`)
 ```
 
@@ -307,12 +306,12 @@ Include instructions for navigating the multi-file structure. Template:
 
 This guide is organized as a multi-file skill:
 - **This file (SKILL.md)** — always loaded. Contains core rules, quick reference, and anti-patterns.
-- **`artifacts/`** — one file per artifact type. Read the relevant file when creating or modifying that type.
-- **`references/`** — supporting content. Read when you need details on mock strategies, file conventions, or gotchas.
+- **`artifacts/`** — one file per artifact type. read the relevant file when creating or modifying that type.
+- **`references/`** — supporting content. read when you need details on mock strategies, file conventions, or gotchas.
 
 When working on a feature:
 1. Check §3 (Feature Implementation Checklist) to identify which artifacts need tests
-2. Read the corresponding `artifacts/*.md` file for the complete testing recipe
+2. read the corresponding `artifacts/*.md` file for the complete testing recipe
 3. Consult `references/` files as needed for mock strategies, conventions, or pitfalls
 ```
 
@@ -409,7 +408,7 @@ Before writing the files, verify:
 - [ ] Description focuses on the full development lifecycle (planning features, implementing code, creating/reviewing tests) — does NOT list technologies in the description
 - [ ] Trigger phrases are **project-scoped** and do NOT duplicate triggers from `test-guide` or other existing skills
 - [ ] The generated skill contains NO Writing mode or Audit mode workflow sections
-- [ ] No contradiction with existing skills in `.claude/skills/` or rules in `.claude/rules/`
+- [ ] No contradiction with existing skills in `.agents/skills/` or rules in `.claude/rules/`
 - [ ] **Main SKILL.md is under 250 lines**
 - [ ] **All artifact types are in individual files in `artifacts/`**
 - [ ] **All reference content is in individual files in `references/`**
@@ -434,15 +433,15 @@ Before writing the files, verify:
 - [ ] "How to Use This Guide" section (§8) is present and explains the three-tier navigation (SKILL.md → artifacts/ → references/)
 - [ ] Generated advice (setup patterns, API usage, library recommendations) is compatible with the project's detected framework and library versions — no references to APIs, features, or patterns from newer versions than what the project uses
 
-### 4.3 Write the Files
+### 4.3 write the Files
 
-Write the generated skill as a multi-file structure:
+write the generated skill as a multi-file structure:
 
-1. Create the skill directory `.claude/skills/testing-guide-<project>/` (if it doesn't already exist)
+1. Create the skill directory `.agents/skills/testing-guide-<project>/` (if it doesn't already exist)
 2. Create the subdirectories `artifacts/` and `references/`
-3. Write the main `SKILL.md`
-4. Write each artifact guide file in `artifacts/`
-5. Write each reference file in `references/`
+3. write the main `SKILL.md`
+4. write each artifact guide file in `artifacts/`
+5. write each reference file in `references/`
 
 If a monolithic `SKILL.md` already exists in the directory (from a previous generation), inform the user that it will be replaced by the new multi-file structure and ask whether to proceed.
 
@@ -452,9 +451,9 @@ Replace `<project>` with the actual project folder name throughout all files.
 
 ## Constraints
 
-- **Do not modify** any existing files in `.claude/skills/` other than the generated `.claude/skills/testing-guide-<project>/` directory.
+- **Do not modify** any existing files in `.agents/skills/` other than the generated `.agents/skills/testing-guide-<project>/` directory.
 - **Do not modify** any existing files in `.claude/rules/`.
 - **Do not create** test files — this skill only generates the testing skill documents.
 - **Do not skip** any phase — all four phases (analysis, web research, user questions, generation) are mandatory.
-- If `$ARGUMENTS` is empty, use the current working directory as the project path. However, if the current directory contains multiple sub-projects (multiple manifest files like `package.json` at different depths), do not analyze the root automatically — ask the user to specify the target sub-project.
+- If `o argumento que o usuário informou ao chamar a skill` is empty, use the current working directory as the project path. However, if the current directory contains multiple sub-projects (multiple manifest files like `package.json` at different depths), do not analyze the root automatically — ask the user to specify the target sub-project.
 - If the project path doesn't exist or has no recognizable project structure, inform the user and stop.

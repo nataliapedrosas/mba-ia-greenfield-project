@@ -1,8 +1,8 @@
 # Template: Screen SI blocks (when `ui_in_scope: true`)
 
-Read by Phase B step B4 when emitting per-screen SIs (one X.0 drift audit + one Xa visual shell + one Xb logic/wiring per screen, with conditional skip of Xb below). Do NOT read this file when `ui_in_scope` is `false` or `deferred`.
+read by Phase B step B4 when emitting per-screen SIs (one X.0 drift audit + one Xa visual shell + one Xb logic/wiring per screen, with conditional skip of Xb below). Do NOT read this file when `ui_in_scope` is `false` or `deferred`.
 
-**Per-screen SI count is 3 by default** (audit + Xa + Xb), reduced to 2 (audit + Xa) when Decisão #33 conditional skip applies. The audit-SI (`SI-NN.X.0`) is mandatory for every visual shell — its purpose is to surface DS-component drift to the user before SI-Xa applies any DS file edits. The audit-SI emits to `frontend-drift-report.md` (sibling of the plan doc); SI-Xa reads that report and applies decisions mechanically. Schema reference: `.claude/skills/plan-build/references/frontend-drift-report-schema.md`.
+**Per-screen SI count is 3 by default** (audit + Xa + Xb), reduced to 2 (audit + Xa) when Decisão #33 conditional skip applies. The audit-SI (`SI-NN.X.0`) is mandatory for every visual shell — its purpose is to surface DS-component drift to the user before SI-Xa applies any DS file edits. The audit-SI emits to `frontend-drift-report.md` (sibling of the plan doc); SI-Xa reads that report and applies decisions mechanically. Schema reference: `.agents/skills/plan-build/references/frontend-drift-report-schema.md`.
 
 **Conditional skip of SI-Xb (Decisão #33).** Check 4 criteria from the screen's UI Contract:
 
@@ -35,7 +35,7 @@ The audit-SI runs **before** SI-Xa for the same screen. It performs value-level 
    - Server-connected component names (no endpoints/auth/errors): [{names}]
    - Target paths (read-only context for audit; no writes here): `app/{route}/page.tsx` + `components/{feature}/{component}.tsx`
 
-   For each component in the Reused DS list, perform value-level diff against the file on disk and classify per the 4-value status enum (`alinhado` / `drift menor` / `drift relevante` / `componente ausente`). Compose Decision per default policy (see `.claude/skills/plan-build/references/frontend-drift-report-schema.md` § Default decisions per status). Read prior sections of `frontend-drift-report.md` to build `prior_decisions`; populate `Prior` column with CONFLICT detection (executed by `/implement` per its SKILL.md cross-screen consultation algorithm). Write a `## Screen: {slug} — audited at SI-NN.X.0 ({YYYY-MM-DD})` section to `frontend-drift-report.md` (append on first run, overwrite-in-place on re-run). **No code edits — verifiable via `git diff` at SI end.**
+   For each component in the Reused DS list, perform value-level diff against the file on disk and classify per the 4-value status enum (`alinhado` / `drift menor` / `drift relevante` / `componente ausente`). Compose Decision per default policy (see `.agents/skills/plan-build/references/frontend-drift-report-schema.md` § Default decisions per status). read prior sections of `frontend-drift-report.md` to build `prior_decisions`; populate `Prior` column with CONFLICT detection (executed by `/implement` per its SKILL.md cross-screen consultation algorithm). write a `## Screen: {slug} — audited at SI-NN.X.0 ({YYYY-MM-DD})` section to `frontend-drift-report.md` (append on first run, overwrite-in-place on re-run). **No code edits — verifiable via `git diff` at SI end.**
 
 **Dependencies:** none _(or: bootstrap SI ids when B2.6 Step 5 wires them)_
 
@@ -47,8 +47,8 @@ The audit-SI runs **before** SI-Xa for the same screen. It performs value-level 
 - Every component in the Reused DS list has exactly one row in the table.
 - Every row has a Decision column populated:
   - `alinhado` → `skip`
-  - `drift menor` → `auto-Edit "<specifics>"` or `exception "<reason>"`
-  - `drift relevante` → `auto-Edit "<specifics>"`, `exception "<reason>"`, or `CONFLICT: <one-liner>; <verb> "<specifics>"` (CONFLICT only when `prior_decisions` diverges; on CONFLICT rows `<verb>` is `auto-Edit` (default) or `exception` (override) — `create` and `skip` are categorically incompatible with `drift relevante`)
+  - `drift menor` → `auto-edit "<specifics>"` or `exception "<reason>"`
+  - `drift relevante` → `auto-edit "<specifics>"`, `exception "<reason>"`, or `CONFLICT: <one-liner>; <verb> "<specifics>"` (CONFLICT only when `prior_decisions` diverges; on CONFLICT rows `<verb>` is `auto-edit` (default) or `exception` (override) — `create` and `skip` are categorically incompatible with `drift relevante`)
   - `componente ausente` → `create`
 - Every `exception` decision carries a one-liner justification.
 - `git diff --name-only HEAD -- <target-subproject>` after the SI is empty (no code touched in target subproject; the report file lives outside `<target-subproject>` and is excluded from the scoped check by construction).
@@ -71,10 +71,10 @@ The Xa template gains a new `**Drift Report:**` field that points at the audit-S
 **Technical actions:**
 
 1. **Apply drift decisions** — read the Drift Report section for this screen. For each row, parse the Decision column and apply per the verb body:
-   - `auto-Edit "<specifics>"` → apply `Edit` on the named DS file with the documented specifics
+   - `auto-edit "<specifics>"` → apply edit on the named DS file with the documented specifics
    - `create` → create the file (icons via Figma asset; components per spec)
    - `exception` / `skip` → no-op
-   - `CONFLICT: <one-liner>; <verb> "<specifics>"` → strip the `CONFLICT: <one-liner>;` prefix (informational only) and apply the verb body per the rules above (`<verb>` is `auto-Edit` or `exception` on CONFLICT rows; `create`/`skip` cannot appear here per schema § Decision)
+   - `CONFLICT: <one-liner>; <verb> "<specifics>"` → strip the `CONFLICT: <one-liner>;` prefix (informational only) and apply the verb body per the rules above (`<verb>` is `auto-edit` or `exception` on CONFLICT rows; `create`/`skip` cannot appear here per schema § Decision)
 
    No drift detection or auto-judgment in this step. The audit-SI did the analysis; this step is mechanical application.
 
@@ -178,6 +178,6 @@ After `/plan-test-specs` authors the spec, the placeholder is replaced in place:
 **UI Contract:** see `## Technical Specifications` → `### UI Contracts` → `#### Screen: {name}`
 ```
 
-Where `<frontend-subproject>` is the frontend subproject directory (resolved from the plan's `affected_subprojects:` field; if the role-to-directory mapping is ambiguous, ask the user via `AskUserQuestion` — do not guess) and `<feature>` is kebab-cased from the screen name.
+Where `<frontend-subproject>` is the frontend subproject directory (resolved from the plan's `affected_subprojects:` field; if the role-to-directory mapping is ambiguous, ask the user via `pergunte ao usuário e espere a resposta` — do not guess) and `<feature>` is kebab-cased from the screen name.
 
 Cross-layer SIs (raros; emitted via `phase-b.md` § `Template: SI block`, NOT via this template) use a comma-separated form: `**Test Specs:** see \`<frontend-subproject>/specs/<feature>.plan.md\`, \`<backend-subproject>/specs/<feature>.plan.md\``. See `phase-b.md` § "Conditional emit of `**Test Specs:**` field" for the cross-layer documentation — this template only covers screen Xa/Xb.

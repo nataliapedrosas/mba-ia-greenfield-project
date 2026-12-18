@@ -24,7 +24,7 @@ MSW must be **listening before** the route handler issues its fetch. `mocks/setu
 
 ## Playwright is containerized — no `webServer`, host-run
 
-Per `next-frontend/CLAUDE.md` E2E architecture: Playwright runs on the **host** (`npx playwright test`, `baseURL` `http://localhost:3001`) against the **containerized `next dev` started with `MSW_ENABLED=true`**. Do **not** add a `webServer` block (it would try to spawn/own the server) and do **not** point Playwright at a production `build && start` — the dev server is managed out-of-band and the contract is real `/api/**` + server-side-faked upstream. E2E specs must not `page.route()`/browser-intercept `/api/**` and must not reach a real NestJS API.
+Per `next-frontend/AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)` E2E architecture: Playwright runs on the **host** (`npx playwright test`, `baseURL` `http://localhost:3001`) against the **containerized `next dev` started with `MSW_ENABLED=true`**. Do **not** add a `webServer` block (it would try to spawn/own the server) and do **not** point Playwright at a production `build && start` — the dev server is managed out-of-band and the contract is real `/api/**` + server-side-faked upstream. E2E specs must not `page.route()`/browser-intercept `/api/**` and must not reach a real NestJS API.
 
 ## Vitest 4 specifics (this project on `^4.1.6`)
 

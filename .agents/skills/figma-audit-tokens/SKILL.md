@@ -1,7 +1,6 @@
 ---
 name: figma-audit-tokens
 description: Audit drift between a Figma variable collection and a project's CSS variables. Captures Figma variables (all modes) plus text/effect styles, parses the project's CSS variables wherever they live (`@theme inline`, `:root`, `.dark`, custom selectors), and emits a structured JSON report at `docs/figma-audit.json` with drift items, missing-in-CSS items, and raw style observations. Framework-agnostic for variable drift; styles are emitted raw for downstream apply skills to analyze. Invoke ONLY when the user explicitly asks to audit, compare, or check drift between Figma and CSS — phrases like "audit figma tokens", "figma vs CSS drift", "compare figma to CSS variables", "puxa o estado do figma", "compara tokens do figma com o css". Never trigger on ambient Figma mentions or design-to-code work — those belong to figma-implement-design.
-disable-model-invocation: true
 ---
 
 # Audit Figma Tokens → JSON Drift Report
@@ -36,14 +35,14 @@ Out of scope:
 You need a `fileKey` and optionally a `nodeId`. Look in this order:
 
 1. **Skill args.** If the user pasted a Figma URL, fileKey, or nodeId when invoking, parse it first. URL parsing: `figma.com/design/:fileKey/:name?node-id=1-2` → `fileKey` is `:fileKey`, `nodeId` is `1:2` (convert `-` to `:`). **Branch URLs:** `figma.com/design/:fileKey/branch/:branchKey/:name` → preserve BOTH: emit `fileKey` (the main file) AND `branchKey` (the branch) as distinct fields in the JSON. Use `branchKey` as the operative key for `use_figma` API calls (it routes to the branch), but record `fileKey` for provenance so a future re-audit can reproduce the same context.
-2. **Project rules and docs.** Grep `.claude/rules/*.md`, any per-app `CLAUDE.md`, and the project README for a `figma.com/design/...` URL or an explicit `fileKey:` entry.
+2. **Project rules and docs.** search `.claude/rules/*.md`, any per-app `AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)`, and the project README for a `figma.com/design/...` URL or an explicit `fileKey:` entry.
 3. **Ask the user.** Only if the previous two turn up nothing.
 
 The `nodeId` matters less than the `fileKey` — variable collections live at the file level, so any node can anchor a first-pass scan. If nothing specific is known, the page root (`0:1`) works.
 
 ## Step 2 — Discover the target CSS file and parse its current structure
 
-Read the target before pulling anything from Figma. The audit needs to know what the CSS already looks like.
+read the target before pulling anything from Figma. The audit needs to know what the CSS already looks like.
 
 ### Locate the file
 
@@ -485,7 +484,7 @@ For other numeric uses (opacity, line-height multipliers, etc.), normalize to a 
 
 ## Step 6 — Emit JSON
 
-Write `docs/figma-audit.json`. Audit overwrites it on every run.
+write `docs/figma-audit.json`. Audit overwrites it on every run.
 
 Schema:
 

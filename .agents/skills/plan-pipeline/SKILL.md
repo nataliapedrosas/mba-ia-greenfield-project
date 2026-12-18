@@ -1,7 +1,6 @@
 ---
 name: plan-pipeline
 description: "Entry point and shared conventions for the plan pipeline (phase and task modes). Invoke directly when the user asks about planning without specifying a stage — this skill orients them to the pipeline stages (context → validate → resolve → build → specs [optional]). For actual work, use the stage skills: plan-context, plan-validate, plan-resolve, plan-build, plan-test-specs."
-disable-model-invocation: true
 ---
 
 # Plan Pipeline Overview
@@ -98,10 +97,10 @@ Every stage skill needs the slug for its artifacts. Under the slicing model, **�
 
 ### Phase mode integer arg `NN`
 
-**Use atomic Grep set-arithmetic** — no per-file frontmatter iteration. Tool semantics make set computation complete by construction (Grep cannot silently skip files; it processes the entire input atomically). This is the canonical primitive used across `decisions-reader`, `decisions-detail-reader`, `plan-validate` Check 8, and `plan-build` Gate 9.5 — all of which reference back to this section.
+**Use atomic search set-arithmetic** — no per-file frontmatter iteration. Tool semantics make set computation complete by construction (search cannot silently skip files; it processes the entire input atomically). This is the canonical primitive used across `decisions-reader`, `decisions-detail-reader`, `plan-validate` Check 8, and `plan-build` Gate 9.5 — all of which reference back to this section.
 
-1. `Grep -l '^scope_type: phase$' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` → set `S_phase` (every phase-scope decisions doc on disk).
-2. `Grep -l '^related_phases:\s*\[(?:[^\]]*[,\s])?{NN}(?=[,\s\]])' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` (line-anchored ripgrep regex; **no `multiline` flag needed** — `^` matches line start in line-by-line mode by default; `{NN}` is the literal integer; trailing lookahead `(?=[,\s\]])` avoids consuming the closing `]`, correctly matching `[NN]` / `[..., NN]` / middle positions and rejecting `[12]` / `[21]` / `[]` for NN=2 — see `decisions-reader.md` for the test verification table). Result: set `S_NN`.
+1. `search and list matching files '^scope_type: phase$' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` → set `S_phase` (every phase-scope decisions doc on disk).
+2. `search and list matching files '^related_phases:\s*\[(?:[^\]]*[,\s])?{NN}(?=[,\s\]])' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` (line-anchored ripgrep regex; **no `multiline` flag needed** — `^` matches line start in line-by-line mode by default; `{NN}` is the literal integer; trailing lookahead `(?=[,\s\]])` avoids consuming the closing `]`, correctly matching `[NN]` / `[..., NN]` / middle positions and rejecting `[12]` / `[21]` / `[]` for NN=2 — see `decisions-reader.md` for the test verification table). Result: set `S_NN`.
 3. **Match set = `S_phase ∩ S_NN`** (intersection: phase-scope docs whose `related_phases` contains NN).
 4. Match resolution:
    - **Exactly one match** → extract slug from filename `technical-decisions-{slug}.md`; target directory `docs/phases/phase-NN-{slug}/`.
@@ -110,7 +109,7 @@ Every stage skill needs the slug for its artifacts. Under the slicing model, **�
 
 ### Phase mode — slug arg (primary)
 
-1. Read `docs/decisions/technical-decisions-{slug}.md` frontmatter.
+1. read `docs/decisions/technical-decisions-{slug}.md` frontmatter.
 2. Require `scope_type: phase` and a single integer in `related_phases`.
 3. Extract `NN` from `related_phases[0]`; target directory `docs/phases/phase-NN-{slug}/`.
 
@@ -119,8 +118,8 @@ Every stage skill needs the slug for its artifacts. Under the slicing model, **�
 1a. If arg matches the slug pattern `^[a-z0-9-]+$` AND `docs/decisions/technical-decisions-{arg}.md` exists with `scope_type: ad-hoc` → use that slug.
 1b. If arg matches the slug pattern AND `docs/tasks/task-{arg}/` exists → use that slug.
 1c. Otherwise, treat arg as prose; auto-derive slug via kebab-case, max 40 chars (strip stop words, lowercase, replace non-alphanumeric with `-`, collapse repeated dashes, trim).
-1d. **Slug-collision disambiguation (Decisão #22).** If the auto-derived slug (or a slug passed literally) collides with an existing `docs/tasks/task-{slug}/` or `docs/decisions/technical-decisions-{slug}.md` whose scope does not obviously match the input, dispatch `AskUserQuestion` presenting two options: (a) reuse the existing slug; (b) create a new differentiated slug (ask the user to supply it). Resolve the collision before proceeding — no subagent dispatch and no filesystem writes happen before the user confirms.
-1e. Confirm the chosen slug with the user via a simple `AskUserQuestion` before creating `docs/tasks/task-{slug}/`.
+1d. **Slug-collision disambiguation (Decisão #22).** If the auto-derived slug (or a slug passed literally) collides with an existing `docs/tasks/task-{slug}/` or `docs/decisions/technical-decisions-{slug}.md` whose scope does not obviously match the input, pergunte ao usuário e espere a resposta with two options: (a) reuse the existing slug; (b) create a new differentiated slug (ask the user to supply it). Resolve the collision before proceeding — no custom-agent invocation and no filesystem writes happen before the user confirms.
+1e. Confirm the chosen slug with the user via a simple `pergunte ao usuário e espere a resposta` before creating `docs/tasks/task-{slug}/`.
 2. Target directory: `docs/tasks/task-{slug}/`.
 3. Decisions doc may or may not exist (research is optional in task mode).
 
@@ -191,9 +190,9 @@ When a stage cannot proceed, it **aborts with an explicit command the user can c
 
 Never guess, never auto-recover, never partially proceed. The pipeline is deterministic and observable — every state transition is a command, every failure points to the next one.
 
-## Shared convention — Subagent delegation
+## Shared convention — custom agent delegation
 
-Heavy reads (project-plan, globbing all decisions docs, scanning prior phases) are delegated to subagents in `.claude/agents/`:
+Heavy reads (project-plan, globbing all decisions docs, scanning prior phases) are delegated to custom agents in `.codex/agents/`:
 
 - `decisions-reader` — globs and filters decisions docs; returns a structured TD index.
   - Phase mode: filter by `NN ∈ related_phases`.
@@ -202,7 +201,7 @@ Heavy reads (project-plan, globbing all decisions docs, scanning prior phases) a
 - `decisions-correlator` — (new) semantic filter across decisions docs by candidate pool.
   - Phase mode pool: `scope_type: ad-hoc` with `related_phases: []` (origin 3 — standalone and task research that would otherwise be invisible to phase mode).
   - Task mode pool: every decisions doc EXCEPT the task's own.
-  Returns a ranked shortlist; the caller confirms inclusion via `AskUserQuestion`.
+  Returns a ranked shortlist; the caller confirms inclusion via `pergunte ao usuário e espere a resposta`.
 - `phases-reader` — reads prior phases; returns Conventions to Match AND Inherited TD Details AND **Inherited Deferred Capabilities** (extracted from each prior phase's context.md `## Non-UI / Deferred Capabilities` rows where `Status: deferred`).
   - Phase mode: all prior phases (NN-1, NN-2, …).
   - Task mode: the latest completed phase (NN where every `phase-NN-*/progress.md` reports `Status: completed`). Sliced phases count as completed only when ALL slices are done.
@@ -213,35 +212,35 @@ Heavy reads (project-plan, globbing all decisions docs, scanning prior phases) a
   - Dispatched **conditionally** — only when the inventory file exists. Absence is handled by the caller via fallback placeholder (not an error).
   - Task mode additionally consumes inventories from ALL UI-bearing slices of the latest completed phase (aggregated + deduped by component name) and emits `### Inherited UI Components` for cross-phase DS reuse.
 
-Dispatch them **in parallel** via the `Agent` tool with `subagent_type: <name>`. Each subagent returns a compact structured response (table or YAML-like) — the main thread consolidates without loading the raw source files.
+Acione os custom agents em paralelo usando seus arquivos correspondentes em `.codex/agents/`. Cada custom agent retorna uma resposta compacta estruturada (tabela ou formato YAML), que a conversa principal consolida sem carregar os arquivos-fonte completos.
 
-**Subagent default mode=phase (Decisão #25).** `phases-reader`, `decisions-reader`, `decisions-detail-reader`, `inventory-digest-reader` treat the absence of `mode` as `mode=phase`. Callers that never pass `mode` (legacy pre-rename dispatches, or any caller exercising phase behavior) continue to work unchanged. Task mode requires the caller to pass `mode=task` explicitly.
+**custom agent default mode=phase (Decisão #25).** `phases-reader`, `decisions-reader`, `decisions-detail-reader`, `inventory-digest-reader` treat the absence of `mode` as `mode=phase`. Callers that never pass `mode` (legacy pre-rename dispatches, or any caller exercising phase behavior) continue to work unchanged. Task mode requires the caller to pass `mode=task` explicitly.
 
-**When to use subagents vs direct reads:**
+**When to use custom agents vs direct reads:**
 
-- Subagent — a file is large (>100 lines) OR multiple similar files need filtering OR the main thread only needs a distilled summary.
-- Direct Read — a file is small enough to fit in a single bounded Read AND the main thread needs its structure (e.g., you are about to Edit it — Read is a prerequisite). `context.md` exception: read in full per stage despite size — single read beats scattered TD reads.
+- custom agent — a file is large (>100 lines) OR multiple similar files need filtering OR the main thread only needs a distilled summary.
+- direct file read — a file is small enough to fit in a single bounded file read AND the main thread needs its structure (e.g., you are about to edit it — read is a prerequisite). `context.md` exception: read in full per stage despite size — single read beats scattered TD reads.
 
-## Shared convention — Read strategy rules
+## Shared convention — read strategy rules
 
 Every stage skill applies these mandatory rules to keep the main context window small:
 
 1. **Frontmatter-first filtering** — when globbing `docs/decisions/*.md` or `docs/phases/*/`, read only the frontmatter (top `---` block, typically ≤15 lines) first. Decide relevance from frontmatter fields (`scope_type`, `related_phases`, `status`) before reading any body content.
 
-2. **Bounded grep via sibling-anchor** — to extract a section (a TD block, an SI block, a named subsection), use `Grep -n` to locate both the target header AND the next sibling header of the same level, then `Read` the exact line range. Never use `-A N` blindly — it over-fetches or under-fetches.
+2. **Bounded grep via sibling-anchor** — to extract a section (a TD block, an SI block, a named subsection), use `search with line numbers` to locate both the target header AND the next sibling header of the same level, then read the exact line range. Never use `-A N` blindly — it over-fetches or under-fetches.
 
-   Example: to read TD-05 from a decisions doc, grep `^### TD-0[56]` with `-n`; take the two line numbers; Read from the first to the second minus one.
+   Example: to read TD-05 from a decisions doc, grep `^### TD-0[56]` with `-n`; take the two line numbers; read from the first to the second minus one.
 
-3. **Structured return contracts for subagents** — every subagent prompt ends with a strict output contract: "Return ONLY a markdown table with columns X/Y/Z. No prose. No quotes longer than one line from source. Max N rows." Forces the subagent to distill, not relay.
+3. **Structured return contracts for custom agents** — every custom agent prompt ends with a strict output contract: "Return ONLY a markdown table with columns X/Y/Z. No prose. No quotes longer than one line from source. Max N rows." Forces the custom agent to distill, not relay.
 
-4. **Build SI-by-SI no-lookback** — `plan-build` writes one SI at a time. After a SI is Edited into the phase file, it is not re-Read. To reference prior SIs (e.g., to build the Dependency Map), grep their headers only.
+4. **Build SI-by-SI no-lookback** — `plan-build` writes one SI at a time. After a SI is Edited into the phase file, it is not re-read. To reference prior SIs (e.g., to build the Dependency Map), grep their headers only.
 
-5. **Abort-fast in O(1) before heavy reads** — every stage's first actions are cheap checks: does the prerequisite artifact exist? Is slug discovery unambiguous? Are `sources_mtime` keys present and valid? Any failure aborts immediately, before dispatching subagents or reading decisions docs.
+5. **Abort-fast in O(1) before heavy reads** — every stage's first actions are cheap checks: does the prerequisite artifact exist? Is slug discovery unambiguous? Are `sources_mtime` keys present and valid? Any failure aborts immediately, before dispatching custom agents or reading decisions docs.
 
 **Soft preferences (not hard rules):**
 
-- **Resolve in two passes** — collect all `AskUserQuestion` answers first (computing `(file, old_string, new_string)` tuples in memory), then apply all Edits. Avoids partial-state failures.
-- **Read budget per skill** — each stage SKILL.md is expected to complete its work within a small number of main-thread Reads (typically 1-3). Exceeding suggests the decomposition is leaking.
+- **Resolve in two passes** — collect all `pergunte ao usuário e espere a resposta` answers first (computing `(file, old_string, new_string)` tuples in memory), then apply all Edits. Avoids partial-state failures.
+- **read budget per skill** — each stage SKILL.md is expected to complete its work within a small number of main-thread file reads (typically 1-3). Exceeding suggests the decomposition is leaking.
 
 ## Shared convention — Decisions docs scope model
 
@@ -340,17 +339,17 @@ Both follow the minimum frontmatter shape above.
 
 **Exception — `library-refs.md`.** This is a scope-agnostic library-docs cache owned by `plan-resolve`, not a planning artifact. It deliberately omits `kind:` / `name:` / `phase:` from its frontmatter (carrying only `libs:` + `sources_mtime:`) so the same file can be byte-copied across phase or task directories when an ad-hoc decisions doc with multiple `related_phases` introduces a shared library. Consumers of `library-refs.md` (only `plan-build`) treat it as content addressable by directory location, not by self-declared identity.
 
-**Exception — `inventory.md` / `screen-inventory-phase-NN-*.md`.** These are owned by `screen-inventory`, not by `plan-*` stages. They carry their own frontmatter schema (`Status: Pending | Validated`, `Date`, `Screens in scope: N`) documented inside `screen-inventory/SKILL.md`. Treated as external source files from the pipeline's perspective — the `inventory-digest-reader` subagent wraps reads; no `plan-*` stage writes them.
+**Exception — `inventory.md` / `screen-inventory-phase-NN-*.md`.** These are owned by `screen-inventory`, not by `plan-*` stages. They carry their own frontmatter schema (`Status: Pending | Validated`, `Date`, `Screens in scope: N`) documented inside `screen-inventory/SKILL.md`. Treated as external source files from the pipeline's perspective — the `inventory-digest-reader` custom agent wraps reads; no `plan-*` stage writes them.
 
 ## Conventions inherited from existing phase docs
 
 The format of the final planning artifact — `phase-NN-{slug}.md` or `task-{slug}.md` — (Step Implementations, Technical Specifications, Dependency Map, Deliverables) is established by `docs/phases/phase-01-base-setup/phase-01-base-setup.md`. `plan-build` replicates this format regardless of mode. Cross-phase conventions (Portuguese prose + English identifiers, per-TD traceability via inline backticked refs, SI template structure, etc.) propagate through `context.md`'s `## Inherited Conventions` section: `phases-reader` extracts them from prior phases (reading each phase's `context.md`, with a fallback to a `## Conventions to Match` section in the phase doc for legacy phases that still carry one), and `plan-context` flattens them into the current phase's (or task's) `## Inherited Conventions`. Final artifacts never emit a conventions section themselves — inheritance flows through `context.md`.
 
-When UI is in scope, the same format contract for the final artifact applies: `UI Contracts` and `UI ↔ API Traceability Matrix` subsections in Technical Specifications follow the templates under `.claude/skills/plan-build/templates/tech-specs/` (`ui-contracts.md`, `traceability-matrix.md`). Cross-phase UI conventions (component naming, reuse patterns, routing conventions) propagate through `context.md`'s `## Inherited Conventions` section like any other convention — `phases-reader` extracts them as-is.
+When UI is in scope, the same format contract for the final artifact applies: `UI Contracts` and `UI ↔ API Traceability Matrix` subsections in Technical Specifications follow the templates under `.agents/skills/plan-build/templates/tech-specs/` (`ui-contracts.md`, `traceability-matrix.md`). Cross-phase UI conventions (component naming, reuse patterns, routing conventions) propagate through `context.md`'s `## Inherited Conventions` section like any other convention — `phases-reader` extracts them as-is.
 
 ## What lives here vs. in stage skills
 
-- **Here (`plan-pipeline/SKILL.md`):** shared conventions referenced by all stages. Topology, directory layout, slug discovery, staleness, gating, issue IDs, read strategy, subagent dispatch, frontmatter contract.
+- **Here (`plan-pipeline/SKILL.md`):** shared conventions referenced by all stages. Topology, directory layout, slug discovery, staleness, gating, issue IDs, read strategy, custom agent dispatch, frontmatter contract.
 - **In each stage skill:** responsibility of that stage, exact inputs/outputs, ordering of its internal steps, its own abort conditions, output format details.
 
 Stage skills reference this document with phrases like *"per Slug discovery in plan-pipeline/SKILL.md"* — they do not repeat the rule.

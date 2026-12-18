@@ -1,7 +1,6 @@
 ---
 name: plan-rule-author
-description: "Scaffolds a new custom rule MD file under docs/rules/{plan-validate,plan-build,plan-resolve}/ following the canonical contract documented inline in this SKILL.md. Use when the user asks to create, author, or scaffold a new validation/build/resolve rule, register a new IC prefix, or add a custom check that fires under one of /plan-validate, /plan-build, or /plan-resolve. Trigger phrases: 'crie uma regra de plan-validate/build/resolve', 'nova regra de validação/build/resolve', 'add a custom rule that detects X', 'register a new IC prefix', 'scaffold a rule for {dispatch point}'. Out of scope: editing/disabling existing rules (Read+Edit directly), creating a new dispatch point (rare manual procedure documented in this SKILL.md as a tail section), authoring suppressions.md (owner-managed file)."
-disable-model-invocation: true
+description: "Scaffolds a new custom rule MD file under docs/rules/{plan-validate,plan-build,plan-resolve}/ following the canonical contract documented inline in this SKILL.md. Use when the user asks to create, author, or scaffold a new validation/build/resolve rule, register a new IC prefix, or add a custom check that fires under one of /plan-validate, /plan-build, or /plan-resolve. Trigger phrases: 'crie uma regra de plan-validate/build/resolve', 'nova regra de validação/build/resolve', 'add a custom rule that detects X', 'register a new IC prefix', 'scaffold a rule for {dispatch point}'. Out of scope: editing/disabling existing rules (leitura e edição de arquivos diretamente), creating a new dispatch point (rare manual procedure documented in this SKILL.md as a tail section), authoring suppressions.md (owner-managed file)."
 ---
 
 # Plan Rule Author
@@ -35,7 +34,7 @@ If the argument is just a phase reference (`phase NN`, `phase-NN-slug`) — abor
 
 Skip if argument empty.
 
-Read the argument and extract whatever the user already specified. Look for:
+read the argument and extract whatever the user already specified. Look for:
 
 - **Dispatch point** — keywords `plan-validate` / `validate-time` / `validation` → `validate`; `plan-build` / `build-time` / `build-abort` / `sentinela` / `during build` → `build`; `plan-resolve` / `side-effect` / `edita decisions` / `applies revisions` → `resolve`.
 - **Severity** — `hard-fail` / `aborta` → hard-fail; `advisory` / `warning` / `não bloqueia` → advisory; `side-effect` → side-effect (forced for resolve).
@@ -132,13 +131,13 @@ Capture the response into `DESCRIPTION`. This single value drives both the front
 
 Derive the proposed filename from `DESCRIPTION`:
 
-1. `Glob docs/rules/{dispatch}/*.md` → bounded-Read each file's frontmatter `description:` line.
-2. **Domain-match against existing rules.** If `DESCRIPTION` shares a clear domain with an existing rule (same artifact under check, same conceptual family), note the existing filename's leading kebab segment as a **prefix-to-reuse** so the new rule clusters alphabetically with its siblings in `Glob`.
+1. `list docs/rules/{dispatch}/*.md` → bounded-read each file's frontmatter `description:` line.
+2. **Domain-match against existing rules.** If `DESCRIPTION` shares a clear domain with an existing rule (same artifact under check, same conceptual family), note the existing filename's leading kebab segment as a **prefix-to-reuse** so the new rule clusters alphabetically with its siblings in list.
 3. **Derive 2-3 kebab-case words** capturing the domain + property of `DESCRIPTION`:
    - Prefix-to-reuse found → `{matching-prefix}-{distinctive-suffix}.md` (suffix is 1-2 words; distinguishes the new rule from siblings).
    - No prefix-to-reuse → cunhar from scratch: `{domain}-{property}.md` (e.g., DESCRIPTION = "openapi.json has endpoints not mentioned in decisions doc" → `openapi-orphan-endpoints.md` or `openapi-consistency.md`).
 4. **Validate regex** `^[a-z][a-z0-9-]*-[a-z][a-z0-9-]*\.md$` (must have 2+ kebab segments — single-word filenames like `freshness.md` are too opaque). If derived name fails, force a second segment using a distinguishing word from `DESCRIPTION`.
-5. **Validate uniqueness via Glob.** Collision → propose a disambiguator suffix (`-v2`, `-bff`, `-task`, etc.) inline in the rationale and re-validate.
+5. **Validate uniqueness via list.** Collision → propose a disambiguator suffix (`-v2`, `-bff`, `-task`, etc.) inline in the rationale and re-validate.
 
 Surface the proposal as an inline assistant message:
 
@@ -154,13 +153,13 @@ Proposed:
 - `{PREFIX}` — template placeholder for the uppercased form (e.g., `OPENAPI-CONSISTENCY`). Always equals `NAME.upper()`.
 - Internal variables: `NAME` stores the lowercase value; `PREFIX` stores `NAME.upper()`.
 
-Then issue a ternary `AskUserQuestion`:
+Then issue a ternary `pergunte ao usuário e espere a resposta`:
 
 - `[Aceitar]` → store the proposal as `NAME` and `PREFIX`; proceed to Step 3.
 - `[Mudar nome]` → enter override capture flow (below).
 - `[Cancelar]` → abort silently; nothing further is asked or written.
 
-**Override capture flow.** When the user picks `[Mudar nome]`, ask via inline assistant message (NOT via AskUserQuestion, which is choice-based):
+**Override capture flow.** When the user picks `[Mudar nome]`, ask via inline assistant message (NOT pergunte ao usuário e espere a resposta, which is choice-based):
 
 ```
 Qual nome prefere? Forneça em kebab-case (ex.: openapi-consistency).
@@ -169,7 +168,7 @@ Qual nome prefere? Forneça em kebab-case (ex.: openapi-consistency).
 Capture the user's next message verbatim. Validate:
 
 - **Regex:** `^[a-z][a-z0-9-]*-[a-z][a-z0-9-]*$` (no `.md` suffix; we add it). Fail → re-ask with the regex error spelled out.
-- **Glob uniqueness** at `docs/rules/{dispatch}/{override}.md`. Collision → re-ask, citing the colliding file and suggesting `{override}-v2` / `{override}-bff` / etc.
+- **list uniqueness** at `docs/rules/{dispatch}/{override}.md`. Collision → re-ask, citing the colliding file and suggesting `{override}-v2` / `{override}-bff` / etc.
 
 Loop until a valid override accepted, then store as `NAME` (and `PREFIX = NAME.upper()`) and proceed to Step 3.
 
@@ -280,8 +279,8 @@ Generate the canonical sentinel + abort sequence using `{name}` (the filename ro
 After the loop, if `{accumulator_name}` is non-empty:
 
 1. **Inject sentinel** `<!-- {name}-pending -->` into the plan file (`{target_path}`):
-   - `Edit` `old_string`: `## Dependency Map`
-   - `Edit` `new_string`: `<!-- {name}-pending -->\n\n## Dependency Map`
+   - edit `old_string`: `## Dependency Map`
+   - edit `new_string`: `<!-- {name}-pending -->\r\n\r\n## Dependency Map`
 
    This must be done **before** `<!-- phase-a-complete -->` is injected by the host skill.
 
@@ -380,9 +379,9 @@ Per-section behavior:
   - For `## Idempotency`: based on classifier — e.g., for mtime-pure rules: `"Re-running {PREFIX} with no file changes produces identical IDs and texts."`; for resolve rules: `"Re-running {PREFIX} on the same input produces byte-identical results."`
 - `inline` → capture user's text verbatim and inject directly.
 
-User can refine any section in Step 8 preview before Write.
+User can refine any section in Step 8 preview before write.
 
-### Step 8 — Preview + confirm (mandatory before Write)
+### Step 8 — Preview + confirm (mandatory before write)
 
 Render the full MD file in-line. Before the standard preview block, surface a **Readability checkpoint** that quotes the rule's title and opening paragraph for explicit user attention — these are what humans see first when they open the file:
 
@@ -401,7 +400,7 @@ Preview of `docs/rules/{dispatch}/{name}.md`:
 
 [full rendered MD]
 
-Write to disk? (sim / muda <step-N> / cancela)
+write to disk? (sim / muda <step-N> / cancela)
 ```
 
 User responses:
@@ -409,11 +408,11 @@ User responses:
 - `muda <step-N> {new value}` → loop back to that step, re-derive downstream sections, re-show preview.
 - `cancela` (or any clear negation) → abort silently; nothing is written.
 
-Honor the auto-mode override if present (`auto-mode` system reminder in conversation indicating "minimize interruptions"): in auto-mode, you MAY skip the explicit confirmation prompt and write directly, but ALWAYS still show the preview before Write so the user can intervene if the rendered MD is wrong.
+Honor the auto-mode override if present (`auto-mode` system reminder in conversation indicating "minimize interruptions"): in auto-mode, you MAY skip the explicit confirmation prompt and write directly, but ALWAYS still show the preview before write so the user can intervene if the rendered MD is wrong.
 
-### Step 9 — Write + verify suggestion
+### Step 9 — write + verify suggestion
 
-1. `Write` the file to `docs/rules/{dispatch}/{name}.md`.
+1. write the file to `docs/rules/{dispatch}/{name}.md`.
 2. Emit a one-block confirmation:
 
 ```
@@ -493,7 +492,7 @@ This split exists because the abort flow is too verbose to nest inside the contr
 ```markdown
 ## Suppressions
 
-1. Read `{target_dir}/suppressions.md` if present; no-op silently if absent. (`{target_dir}` is the host scope dir — `docs/phases/phase-NN-{slug}/` in phase mode or `docs/tasks/task-{slug}/` in task mode; resolved by the host from context.md `kind` + `name`.)
+1. read `{target_dir}/suppressions.md` if present; no-op silently if absent. (`{target_dir}` is the host scope dir — `docs/phases/phase-NN-{slug}/` in phase mode or `docs/tasks/task-{slug}/` in task mode; resolved by the host from context.md `kind` + `name`.)
 2. For each entry under `suppressions:` whose `id` matches `{PREFIX}-N`, add the ID to the per-rule suppressed set. Missing/malformed entries are skipped silently.
 3. Filter emissions against the suppressed set. Honored IDs render in `validation.md`'s `## Active Suppressions` instead of `## Findings`.
 ```
@@ -505,7 +504,7 @@ This split exists because the abort flow is too verbose to nest inside the contr
 
 {PREFIX} aborts the build, but suppression is still honored:
 
-1. Read `{target_dir}/suppressions.md` if present; no-op silently if absent.
+1. read `{target_dir}/suppressions.md` if present; no-op silently if absent.
 2. For each entry whose `id` matches `{PREFIX}-N`, add the matching item to the suppressed set.
 3. Filter `{accumulator_name}` against the suppressed set before deciding whether to abort. If `{accumulator_name}` becomes empty after filtering → no abort, no `<!-- {name}-pending -->` injection; the host proceeds to mark complete.
 4. Even when filtering leaves `{accumulator_name}` non-empty and the abort proceeds, the user audits honored suppressions via `{target_dir}/suppressions.md` directly (no surfacing artifact at build time).
@@ -518,7 +517,7 @@ This split exists because the abort flow is too verbose to nest inside the contr
 
 Honored advisory suppressions have no surfacing artifact at build time:
 
-1. Read `{target_dir}/suppressions.md` if present; no-op silently if absent.
+1. read `{target_dir}/suppressions.md` if present; no-op silently if absent.
 2. For each entry whose `id` matches `{PREFIX}-N`, add the ID to the per-rule suppressed set.
 3. Filter terminal-log emissions against the suppressed set. Honored IDs are silently dropped; the user audits via `{target_dir}/suppressions.md` directly.
 ```
@@ -611,10 +610,10 @@ Sections that are conditional:
 
 ## Filename + collision policy
 
-- **Format:** `{name}.md` — kebab-case, 2+ segments separated by `-`. Regex: `^[a-z][a-z0-9-]*-[a-z][a-z0-9-]*\.md$`. Single-segment names (e.g., `freshness.md`) are rejected as too opaque; the second segment is what makes the rule's domain readable in `Glob` listings.
+- **Format:** `{name}.md` — kebab-case, 2+ segments separated by `-`. Regex: `^[a-z][a-z0-9-]*-[a-z][a-z0-9-]*\.md$`. Single-segment names (e.g., `freshness.md`) are rejected as too opaque; the second segment is what makes the rule's domain readable in list listings.
 - **Location:** `docs/rules/{plan-validate,plan-build,plan-resolve}/` — chosen by Step 1.
 - **Collision:** any pre-existing file at the target path → Step 2b's override flow asks the user for an alternative (or accepts a disambiguator suffix proposed inline). Never auto-suffix without user confirmation.
-- **Filename-prefix grouping is informal but encouraged.** Multiple rules sharing a leading kebab segment cluster alphabetically in `Glob docs/rules/{dispatch}/{prefix}-*.md`, which is the canonical way to find a "family". This is a naming convention, not a structural field — the SKILL has no separate "concern" concept, so families exist only by the prefix authors choose at Step 2b.
+- **Filename-prefix grouping is informal but encouraged.** Multiple rules sharing a leading kebab segment cluster alphabetically in `list docs/rules/{dispatch}/{prefix}-*.md`, which is the canonical way to find a "family". This is a naming convention, not a structural field — the SKILL has no separate "concern" concept, so families exist only by the prefix authors choose at Step 2b.
 
 ## Authority chain
 
@@ -623,7 +622,7 @@ Two sources of truth, in order of authority:
 1. **This `SKILL.md`** — the canonical contract for frontmatter, body responsibilities, per-dispatch emission destinations, suppressions handling, sentinel format, and filename convention. New rules MUST conform.
 2. **Live rules in `docs/rules/plan-{validate,build,resolve}/*.md`** — exemplars for tone, depth, idempotency notes, "Out of scope" tail sections. NOT authoritative; if a live rule conflicts with this SKILL.md, this SKILL.md wins.
 
-When in doubt about a body convention (heading order, "Idempotency" sub-heading inclusion, "Out of scope" tail), `Read` 1-2 live rules from the same dispatch point and match their pattern. If an existing rule cites an external planning doc as the source of an algorithm it implements, treat that citation as the rule's own historical context — do not promote it to SKILL-level authority and do not propagate it to new rules unless the algorithm is genuinely re-used and the cite is needed for the reader to understand it.
+When in doubt about a body convention (heading order, "Idempotency" sub-heading inclusion, "Out of scope" tail), read 1-2 live rules from the same dispatch point and match their pattern. If an existing rule cites an external planning doc as the source of an algorithm it implements, treat that citation as the rule's own historical context — do not promote it to SKILL-level authority and do not propagate it to new rules unless the algorithm is genuinely re-used and the cite is needed for the reader to understand it.
 
 ## Out of scope: adding a new dispatch point (rare procedure; documented here for reference)
 
@@ -642,13 +641,13 @@ This SKILL only authors rules under one of the three existing dispatch points (`
 
    At {dispatch step}, run all rules registered for /{skill-name}:
 
-   1. `Glob docs/rules/{skill-name}/*.md`. If empty, skip.
-   2. For each file in alphabetic order: bounded-Read frontmatter; if `status: disabled`, skip silently; otherwise full Read + follow body. Body declares emit prefix, severity, output destination.
+   1. `list docs/rules/{skill-name}/*.md`. If empty, skip.
+   2. For each file in alphabetic order: bounded-read frontmatter; if `status: disabled`, skip silently; otherwise full read + follow body. Body declares emit prefix, severity, output destination.
 
-   See `.claude/skills/plan-rule-author/SKILL.md` for the canonical rule contract.
+   See `.agents/skills/plan-rule-author/SKILL.md` for the canonical rule contract.
    ```
 
 4. (Optional) Update this SKILL.md's Step 1 question block (lines ~62-71) to list the new dispatch point as option 4, and add corresponding Emission contract + Suppressions blocks to the `## Per-dispatch boilerplate library` so future rules under the new point are scaffoldable.
-5. Authors of subsequent rules under this dispatch point: zero edit to the host skill (Glob+Read picks them up automatically).
+5. Authors of subsequent rules under this dispatch point: zero edit to the host skill (list+read picks them up automatically).
 
 **Why this isn't automated:** adding a dispatch point is per-host-skill design work — choosing the right dispatch step, deciding emission destination semantics (does it write to a doc? abort the host? edit files?), and committing to a suppressions policy. Wizard-scaffolding it would either over-prescribe or under-specify; the manual procedure above is short enough that no automation is justified.

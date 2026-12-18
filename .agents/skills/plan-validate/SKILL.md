@@ -1,14 +1,13 @@
 ---
 name: plan-validate
 description: "Stage 2 of the plan pipeline (phase and task modes). Reads context.md (which embeds `## Decisions Detail` and `## Inherited Decisions Detail` with Recommendation + Libraries per TD), detects inconsistencies, ambiguities, missing decisions, dependency gaps (phase mode), and inherited-constraint conflicts. Produces or regenerates validation.md with a status: clean|dirty verdict. Use after /plan-context <arg> and after each /plan-resolve <arg> cycle. Triggers: 'plan-validate NN', 'plan-validate <slug>', 'valida a fase NN', 'run validation stage'."
-disable-model-invocation: true
 ---
 
 # Plan Pipeline — Stage 2: Validate
 
 Inspect context.md for coherence issues. Emit a fresh `validation.md` with per-section issue IDs and a `status: clean|dirty` verdict. Preserve the history of resolved issues across reruns.
 
-Read `plan-pipeline/SKILL.md` for shared conventions (mode detection, issue IDs, `sources_mtime`, staleness abort, frontmatter format, read strategy). This file references them without repeating.
+read `plan-pipeline/SKILL.md` for shared conventions (mode detection, issue IDs, `sources_mtime`, staleness abort, frontmatter format, read strategy). This file references them without repeating.
 
 ## Input
 
@@ -37,13 +36,13 @@ One argument: the target phase number `NN` (integer, phase mode) OR a task slug 
 
 Per shared convention, this stage reads **only** `context.md`. It does not re-read project-plan.md, prior phase docs, decisions docs, or testing-guide skills — those were consolidated into context.md by stage 1.
 
-> **Load-bearing invariant — DO NOT extend this stage to cover specs / SIs.** plan-validate has NO knowledge of `**Test Specs:**` fields, `test_specs_aware: true` frontmatter, `<subproject>/specs/*.plan.md` files, or any `/plan-test-specs` machinery. Spec-related gates live exclusively in `/plan-test-specs` (delta report — Stage 5) and `/implement` preflight (MISSING / STALE / PENDING TEST SPECS aborts). Extending plan-validate to cover specs would create asymmetric responsibility between Stage 2 (validate) and Stage 5 (specs) — plan-validate would have to read artefacts não-existentes na sua timeline (specs só existem após Stages 3-5 rodarem). This invariant is documented in `docs/plan-spec-driven-test-skill.md` § "NO CHANGE — `.claude/skills/plan-validate/SKILL.md`" and was a deliberate decision of the 2026-05-02 grill session (Q10).
+> **Load-bearing invariant — DO NOT extend this stage to cover specs / SIs.** plan-validate has NO knowledge of `**Test Specs:**` fields, `test_specs_aware: true` frontmatter, `<subproject>/specs/*.plan.md` files, or any `/plan-test-specs` machinery. Spec-related gates live exclusively in `/plan-test-specs` (delta report — Stage 5) and `/implement` preflight (MISSING / STALE / PENDING TEST SPECS aborts). Extending plan-validate to cover specs would create asymmetric responsibility between Stage 2 (validate) and Stage 5 (specs) — plan-validate would have to read artefacts não-existentes na sua timeline (specs só existem após Stages 3-5 rodarem). This invariant is documented in `docs/plan-spec-driven-test-skill.md` § "NO CHANGE — `.agents/skills/plan-validate/SKILL.md`" and was a deliberate decision of the 2026-05-02 grill session (Q10).
 
-- **context.md** — Read in full. Contains all TD information needed for the coherence checks: `## Decisions Index`, `## Decisions Detail` (current-scope TDs), `## Inherited Decisions Detail` (inherited TDs), `## Inherited Conventions`, `## Inherited Deferred Capabilities` (informational-only), `## Testing Requirements`, **plus `## Capability Coverage` in phase mode only** (omitted entirely in task mode), **plus `## UI Inventory` (present-only when UI scope detected)** and **`## Non-UI / Deferred Capabilities` (always emitted in context.md regenerated post-integration — empty or populated; omitted in partial context.md per Decisão #28, which aborts this stage anyway via preflight state marker detection). **Legacy context.md pre-integration may lack `## Non-UI / Deferred Capabilities`** — treated as empty by this stage; absence never fires a false issue.
+- **context.md** — read in full. Contains all TD information needed for the coherence checks: `## Decisions Index`, `## Decisions Detail` (current-scope TDs), `## Inherited Decisions Detail` (inherited TDs), `## Inherited Conventions`, `## Inherited Deferred Capabilities` (informational-only), `## Testing Requirements`, **plus `## Capability Coverage` in phase mode only** (omitted entirely in task mode), **plus `## UI Inventory` (present-only when UI scope detected)** and **`## Non-UI / Deferred Capabilities` (always emitted in context.md regenerated post-integration — empty or populated; omitted in partial context.md per Decisão #28, which aborts this stage anyway via preflight state marker detection). **Legacy context.md pre-integration may lack `## Non-UI / Deferred Capabilities`** — treated as empty by this stage; absence never fires a false issue.
 
 ## Procedure
 
-1. **Read context.md.** You are about to regenerate validation.md — having context.md fully in memory is the budget for this stage.
+1. **read context.md.** You are about to regenerate validation.md — having context.md fully in memory is the budget for this stage.
 
 2. **Run the coherence checks** (below) AND any custom validation rules in `docs/rules/plan-validate/` (see `## Custom validation rules` further down). Each check is a focused pass; all checks AND all rules run before emitting the artifact. Built-in check IDs (`IC-N`, `AMB-N`, `MD-N`, `DG-N`, `ICC-N`, `OQ-N`, `UIG-N`, `CC-N`, `MC-cross-N`) and custom rule IDs (prefix declared in each rule body, e.g., `CSF-N`, `CXE-N`, …) all accumulate into the same `issues:` / `advisories:` lists; Step 3 (Merge with prior issue state) processes them uniformly. Accumulate findings into the applicable categories for the current mode:
 
@@ -95,7 +94,7 @@ Per shared convention, this stage reads **only** `context.md`. It does not re-re
 
    If any check raises an issue OR a decisions doc exists, fast path does not apply — normal verdict computation runs. Fast path only affects the verdict; it does not change how checks are executed.
 
-6. **Write `validation.md`** using the template below. Record `sources_mtime` for `context.md` and every decisions doc listed in context.md's `_Source files:_` subsection (or empty in task-sem-research). **If Check 8 ran (phase mode, ≥2 slices)**, additionally record `docs/project-plan.md` and every **sibling** phase-scope decisions doc (the other slices of NN, excluding self — self is already recorded via the standard `_Source files:_` path above) whose `covers_capabilities` was read by 8.a/8.b. Check 8 reads those files directly, so their mtimes must be tracked to surface staleness on subsequent reruns. Only new-to-Step-6 files (project-plan.md + siblings) require explicit addition here.
+6. **write `validation.md`** using the template below. Record `sources_mtime` for `context.md` and every decisions doc listed in context.md's `_Source files:_` subsection (or empty in task-sem-research). **If Check 8 ran (phase mode, ≥2 slices)**, additionally record `docs/project-plan.md` and every **sibling** phase-scope decisions doc (the other slices of NN, excluding self — self is already recorded via the standard `_Source files:_` path above) whose `covers_capabilities` was read by 8.a/8.b. Check 8 reads those files directly, so their mtimes must be tracked to surface staleness on subsequent reruns. Only new-to-Step-6 files (project-plan.md + siblings) require explicit addition here.
 
 ## Coherence checks
 
@@ -207,7 +206,7 @@ Inherited TD suppression: if phase 01 (or any prior phase) already has a matchin
 
 **Inventory open questions (when `## UI Inventory` is populated):**
 
-- Read `### Open Questions from Inventory` sub-block inside `## UI Inventory` (already in context.md via inventory-digest-reader). Each bullet becomes an OQ-N with summary verbatim and resolution hint: `"Resolution: resolve via /plan-resolve <arg>, which will present AskUserQuestion for this item."`. Distinct from OQ-N emitted from pending TDs.
+- read `### Open Questions from Inventory` sub-block inside `## UI Inventory` (already in context.md via inventory-digest-reader). Each bullet becomes an OQ-N with summary verbatim and resolution hint: `"Resolution: resolve via /plan-resolve <arg>, which will present pergunte ao usuário e espere a resposta for this item."`. Distinct from OQ-N emitted from pending TDs.
 - **Invariant preserved:** zero reads of the inventory file — `inventory-digest-reader` pre-processed the block into the digest in `context.md`.
 
 ### Check 7 — UI Coverage Gap (`UIG-N`)
@@ -239,22 +238,22 @@ Resolution hint in the issue text:
 
 **Slicing-only check. Suppressed when the phase has exactly 1 slice.**
 
-**Compute the slice set via atomic Grep set-arithmetic** (same primitive used by `decisions-reader` step 3 — no per-file iteration; tool semantics make iteration complete by construction):
+**Compute the slice set via atomic search set-arithmetic** (same primitive used by `decisions-reader` step 3 — no per-file iteration; tool semantics make iteration complete by construction):
 
-1. `Grep -l '^scope_type: phase$' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` → set `S_phase` (every phase-scope decisions doc on disk).
-2. `Grep -l '^related_phases:\s*\[(?:[^\]]*[,\s])?{NN}(?=[,\s\]])' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` (line-anchored ripgrep regex; **no `multiline` flag needed**; `{NN}` is the literal integer; trailing lookahead avoids consuming the closing `]`, correctly matching `[NN]` / `[..., NN]` / middle positions and rejecting `[12]` / `[21]` / `[]` for NN=2 — see `decisions-reader.md` test verification table). Result: set `S_NN`.
+1. `search and list matching files '^scope_type: phase$' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` → set `S_phase` (every phase-scope decisions doc on disk).
+2. `search and list matching files '^related_phases:\s*\[(?:[^\]]*[,\s])?{NN}(?=[,\s\]])' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` (line-anchored ripgrep regex; **no `multiline` flag needed**; `{NN}` is the literal integer; trailing lookahead avoids consuming the closing `]`, correctly matching `[NN]` / `[..., NN]` / middle positions and rejecting `[12]` / `[21]` / `[]` for NN=2 — see `decisions-reader.md` test verification table). Result: set `S_NN`.
 3. **Slice set = `S_phase ∩ S_NN`** (intersection: phase-scope docs whose `related_phases` contains NN). Let `count = |slice set|`.
 
 For each slice in the slice set, derive its slug from the filename (`technical-decisions-{slug}.md`).
 
-This avoids the silent-skip failure mode that affected the prior per-file iteration design — Grep cannot "skip" a file because it processes the entire input atomically. **Per-file Read in this step is allowed only AFTER the slice set is computed**, exclusively to read each kept slice's `covers_capabilities:` frontmatter (legitimate content read on a known-kept set, not a filter operation).
+This avoids the silent-skip failure mode that affected the prior per-file iteration design — search cannot "skip" a file because it processes the entire input atomically. **Per-file read in this step is allowed only AFTER the slice set is computed**, exclusively to read each kept slice's `covers_capabilities:` frontmatter (legitimate content read on a known-kept set, not a filter operation).
 
 - **If `count == 1`** (monolithic phase, or first-slice bootstrap before siblings exist) → skip Check 8 entirely. No aggregation, no CC-N, no MC-cross-N. Cross-slice gap is not a meaningful concept by construction.
 - **If `count ≥ 2`** → run the two sub-steps below.
 
 **Step 8.a — CC-N pre-check (Capability Consistency, hard-error).**
 
-For every slice doc in the slice set computed above (self + siblings — guaranteed complete by Grep set-arithmetic), read its `covers_capabilities:` frontmatter list. For each entry, verify it matches a bullet in `project-plan.md`'s phase-NN capabilities **verbatim (bullet text only, stripping the leading `- ` markdown list marker)**. Extract the phase's bullets via bounded grep against the actual heading format: `Grep -n '^### Fase {NN_zero_padded} — ' docs/project-plan.md` → start line S; `Grep -n '^### Fase \|^## ' docs/project-plan.md` → next H2/H3 after S → end line E-1; bounded-Read S..E-1 and collect lines matching `^- ` (drop the `- ` prefix to get the bare bullet text for comparison). **`{NN_zero_padded}` is NN formatted as a 2-digit zero-padded string** (e.g., phase 2 → `02`, phase 10 → `10`). Single-digit NN MUST be padded; otherwise the grep silently matches nothing, CC-N falsely reports every entry as missing, and MC-cross-N extraction silently produces an empty `expected` set (all capabilities incorrectly "uncovered" OR all checks trivially pass depending on downstream logic).
+For every slice doc in the slice set computed above (self + siblings — guaranteed complete by search set-arithmetic), read its `covers_capabilities:` frontmatter list. For each entry, verify it matches a bullet in `project-plan.md`'s phase-NN capabilities **verbatim (bullet text only, stripping the leading `- ` markdown list marker)**. Extract the phase's bullets via bounded grep against the actual heading format: `search with line numbers '^### Fase {NN_zero_padded} — ' docs/project-plan.md` → start line S; `search with line numbers '^### Fase \|^## ' docs/project-plan.md` → next H2/H3 after S → end line E-1; bounded-read S..E-1 and collect lines matching `^- ` (drop the `- ` prefix to get the bare bullet text for comparison). **`{NN_zero_padded}` is NN formatted as a 2-digit zero-padded string** (e.g., phase 2 → `02`, phase 10 → `10`). Single-digit NN MUST be padded; otherwise the grep silently matches nothing, CC-N falsely reports every entry as missing, and MC-cross-N extraction silently produces an empty `expected` set (all capabilities incorrectly "uncovered" OR all checks trivially pass depending on downstream logic).
 
 For each mismatch, fire `CC-N`:
 
@@ -267,7 +266,7 @@ CC-N is a **hard-error** — it flips `status` to `dirty` and is tracked under `
 Runs only when Step 8.a produced zero CC-N findings.
 
 - Aggregate `covers_capabilities` across self + all sibling slices into a single set `covered`.
-- Read phase-NN capability bullets from `project-plan.md` using the same bounded-grep extraction documented in 8.a (match `^### Fase {NN_zero_padded} — ` as start anchor; collect `^- ` lines from the section, stripping the `- ` prefix); let `expected` = that set.
+- read phase-NN capability bullets from `project-plan.md` using the same bounded-grep extraction documented in 8.a (match `^### Fase {NN_zero_padded} — ` as start anchor; collect `^- ` lines from the section, stripping the `- ` prefix); let `expected` = that set.
 - For each bullet in `expected \ covered`, emit `MC-cross-N`:
 
 `"MC-cross-N — Phase NN capability '{bullet}' is not claimed by any slice's covers_capabilities. Explicit choice: (a) add the bullet to one existing slice's covers_capabilities; (b) create a new slice via /research for the uncovered bullet; (c) remove the bullet from project-plan.md if genuinely obsolete."`
@@ -280,10 +279,10 @@ MC-cross-N is **advisory** — it is tracked under the `advisories:` frontmatter
 
 After Checks 1-8 finish accumulating built-in findings, dispatch any custom rules in `docs/rules/plan-validate/`:
 
-1. `Glob docs/rules/plan-validate/*.md`. If empty → skip this section; proceed to Procedure step 3.
+1. `list docs/rules/plan-validate/*.md`. If empty → skip this section; proceed to Procedure step 3.
 2. For each file in alphabetic order:
    a. Bounded-read frontmatter (the top YAML block). If `status: disabled`, skip silently.
-   b. Full Read + follow body. The body declares its own IC prefix, severity, output destination, and reads `{target_dir}/suppressions.md` itself.
+   b. full file read + follow body. The body declares its own IC prefix, severity, output destination, and reads `{target_dir}/suppressions.md` itself.
    c. Issue IDs use the prefix declared in the body (e.g., `CSF-N`, `CXE-N`); numbering follows `lowest-unused-N` per prefix, merged with built-in IDs by Procedure step 3.
 
 After all rule files processed, accumulation is complete. Built-in and rule-emitted IDs are processed uniformly by Procedure step 3.
@@ -398,7 +397,7 @@ If any category has no open issues, still include the heading and render `_None.
 - **Do not invent issues** to fill categories. Empty categories are normal and healthy.
 - **Always preserve resolved issues** in the frontmatter and the `## Resolved Issues` section — never re-number, never drop. Audit trail is load-bearing.
 - **No decisions-doc reads.** This stage reads only context.md. The preflight staleness check ensures context.md reflects the current state of all source docs.
-- **No staleness auto-regeneration.** If context.md is stale, abort — do not dispatch subagents.
+- **No staleness auto-regeneration.** If context.md is stale, abort — do not dispatch custom agents.
 - **Task mode — `MD-N` narrowed.** Only "decision required by scope that no TD resolves" fires. No "uncovered bullet" sub-type applies (there are no capability bullets in task-mode scope).
 - **Task mode — `DG-N` never fires.** The dependency-gap concept belongs to phase lineage, which does not apply to tasks.
 - **Task mode — the `MD-N ≥ 2` advisory is informational only.** It does NOT block `status: clean` when all other checks pass. Fast path + advisory are independent: fast path triggers only when `MD-N` is zero; advisory triggers when `MD-N ≥ 2`.

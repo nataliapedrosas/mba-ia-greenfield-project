@@ -1,14 +1,13 @@
 ---
 name: plan-resolve
-description: "Stage 3 of the plan pipeline (phase and task modes). Reads validation.md, asks the user via AskUserQuestion, and applies the answers to the decisions doc (filling **Decision:** fields, injecting superseded markers, or creating the decisions doc on-the-fly in task-sem-research), context.md (patching the Decisions Index), and validation.md (marking issues resolved). Dispatches Context7 for newly decided libraries and writes library-refs.md. In phase mode, aborts on MD-N with a /research instruction. In task mode, MD-N may be resolved inline by creating the decisions doc. Use after /plan-validate <arg> reports status: dirty. Triggers: 'plan-resolve NN', 'plan-resolve <slug>', 'resolve issues da fase NN', 'apply decisions to task <slug>'."
-disable-model-invocation: true
+description: "Stage 3 of the plan pipeline (phase and task modes). Reads validation.md, asks the user via perguntas ao usuário, and applies the answers to the decisions doc (filling **Decision:** fields, injecting superseded markers, or creating the decisions doc on-the-fly in task-sem-research), context.md (patching the Decisions Index), and validation.md (marking issues resolved). Dispatches Context7 for newly decided libraries and writes library-refs.md. In phase mode, aborts on MD-N with a /research instruction. In task mode, MD-N may be resolved inline by creating the decisions doc. Use after /plan-validate <arg> reports status: dirty. Triggers: 'plan-resolve NN', 'plan-resolve <slug>', 'resolve issues da fase NN', 'apply decisions to task <slug>'."
 ---
 
 # Plan Pipeline — Stage 3: Resolve
 
 Close the open issues in `validation.md` by asking the user and materializing answers into the decisions doc + context.md + validation.md. Fetches fresh docs via Context7 for any library that was newly decided in this cycle and caches them in `library-refs.md`.
 
-Read `plan-pipeline/SKILL.md` for shared conventions (mode detection, issue IDs, abort-with-command protocol, read strategy). This file references them without repeating.
+read `plan-pipeline/SKILL.md` for shared conventions (mode detection, issue IDs, abort-with-command protocol, read strategy). This file references them without repeating.
 
 ## Input
 
@@ -23,9 +22,9 @@ One argument: **slice slug** `{slug}` (primary) OR phase number `NN` (integer sh
 
 2. **validation.md existence**. If absent, abort: `"validation.md not found for {phase NN | task {slug}}. Run /plan-validate <arg> first."`
 
-3. **validation.md status gate** — bounded Read of the frontmatter only:
+3. **validation.md status gate** — bounded file read of the frontmatter only:
    - `status: clean` → check the **library-cache carve-out** before aborting:
-     - If `docs/phases/phase-NN-{slug}/library-refs.md` (or `docs/tasks/task-{slug}/library-refs.md`) is **absent** AND the scope's decisions doc has at least one **decided** TD with a non-empty `**Libraries:**` entry (bounded grep `^\*\*Libraries:\*\* ` on the decisions doc, filtering out values that match `^\*\*Libraries:\*\* [—\-]?\s*$`) → proceed in **library-cache-only mode**: skip Step 1–4 (no open issues to resolve, no frontmatter flips, no context.md rewrites) AND execute only Step 5's library cache materialization (WebFetch + write `library-refs.md` + cross-scope byte-copy for ad-hoc libs). Write-back: (a) `validation.md` — `status` unchanged (remains `clean`); only the `sources_mtime` frontmatter is refreshed to add the new `library-refs.md` entry. (b) `context.md` — also add/refresh the `library-refs.md` entry in its `sources_mtime` frontmatter (`stat -c '%y'` the new file and write the ISO-8601 timestamp). Both refreshes are mandatory; skipping context.md's refresh leaves the next `/plan-build` or `/plan-validate` run seeing `library-refs.md` as newer than context.md's recorded mtime and aborting with a spurious staleness error. Rationale: enables first-time cache materialization for a slice that was validated clean before any resolve run, and especially for slices whose siblings need the cache (see `plan-build/SKILL.md` Gate 7 sibling check).
+     - If `docs/phases/phase-NN-{slug}/library-refs.md` (or `docs/tasks/task-{slug}/library-refs.md`) is **absent** AND the scope's decisions doc has at least one **decided** TD with a non-empty `**Libraries:**` entry (bounded grep `^\*\*Libraries:\*\* ` on the decisions doc, filtering out values that match `^\*\*Libraries:\*\* [—\-]?\s*$`) → proceed in **library-cache-only mode**: skip Step 1–4 (no open issues to resolve, no frontmatter flips, no context.md rewrites) AND execute only Step 5's library cache materialization (WebFetch + write `library-refs.md` + cross-scope byte-copy for ad-hoc libs). write-back: (a) `validation.md` — `status` unchanged (remains `clean`); only the `sources_mtime` frontmatter is refreshed to add the new `library-refs.md` entry. (b) `context.md` — also add/refresh the `library-refs.md` entry in its `sources_mtime` frontmatter (`stat -c '%y'` the new file and write the ISO-8601 timestamp). Both refreshes are mandatory; skipping context.md's refresh leaves the next `/plan-build` or `/plan-validate` run seeing `library-refs.md` as newer than context.md's recorded mtime and aborting with a spurious staleness error. Rationale: enables first-time cache materialization for a slice that was validated clean before any resolve run, and especially for slices whose siblings need the cache (see `plan-build/SKILL.md` Gate 7 sibling check).
      - Otherwise → abort: `"validation.md is already clean — nothing to resolve. Run /plan-build <arg> to generate the plan."`
    - `status: dirty` → proceed (full resolve path).
 
@@ -48,7 +47,7 @@ In task mode, the decisions doc may not exist yet (task created without `/resear
 
 1. On the **first `MD-N` resolved**, check whether `docs/decisions/technical-decisions-{slug}.md` exists.
 2. If it does NOT exist:
-   2a. Dispatch `AskUserQuestion` to determine `related_phases`:
+   2a. Dispatch `pergunte ao usuário e espere a resposta` to determine `related_phases`:
        > Is this task related to a specific phase?
        > - No, standalone task (default → `related_phases: []`)
        > - Yes, phase NN (if yes, a follow-up question asks for NN → `related_phases: [NN]`)
@@ -62,9 +61,9 @@ In task mode, the decisions doc may not exist yet (task created without `/resear
        scope_description: "{task ## Scope prose}"
        ---
        ```
-3. Append the TD to the body in the same format `research/SKILL.md` uses (`## TD-N: <name>`, `**Scope:**`, `**Trigger:**` when `related_phases: []` OR `**Capability:**` when `related_phases: [NN]`, `**Context:**`, `**Options:**`, `**Recommendation:**`), with **`**Decision:**` already filled** (the user's answer from `AskUserQuestion`). **Never write `_[pending]_`** in a TD born here — the decision is made at creation time.
+3. Append the TD to the body in the same format `research/SKILL.md` uses (`## TD-N: <name>`, `**Scope:**`, `**Trigger:**` when `related_phases: []` OR `**Capability:**` when `related_phases: [NN]`, `**Context:**`, `**Options:**`, `**Recommendation:**`), with **`**Decision:**` already filled** (the user's answer from `pergunte ao usuário e espere a resposta`). **Never write `_[pending]_`** in a TD born here — the decision is made at creation time.
 4. Update `sources_mtime` in context.md / validation.md to include the newly-created decisions doc (per `stat`).
-5. Subsequent `MD-N` resolutions in the same run append to the same file. `related_phases` stays unchanged — step 2a's `AskUserQuestion` only runs once, on first creation.
+5. Subsequent `MD-N` resolutions in the same run append to the same file. `related_phases` stays unchanged — step 2a's `pergunte ao usuário e espere a resposta` only runs once, on first creation.
 
 If the user chooses to abort rather than resolve inline (e.g., to run `/research` first), no file is created; validation.md stays dirty and the stage emits:
 `"Aborted MD-N resolution on request. Run /research {slug}, then /plan-context {slug}, then /plan-validate {slug}, then /plan-resolve {slug} to continue."`
@@ -73,7 +72,7 @@ If the user chooses to abort rather than resolve inline (e.g., to run `/research
 
 ### Step 1 — Inventory open issues
 
-Read `validation.md` in full (it is bounded by design). Collect every issue with `status: open`, grouped by category. Record each issue's ID, summary, and the `Explicit choice:` clause (which is the action a resolution must take).
+read `validation.md` in full (it is bounded by design). Collect every issue with `status: open`, grouped by category. Record each issue's ID, summary, and the `Explicit choice:` clause (which is the action a resolution must take).
 
 ### Step 2 — Handle `MD-N` issues (mode-dependent)
 
@@ -81,11 +80,11 @@ Read `validation.md` in full (it is bounded by design). Collect every issue with
 
 - Emit: `"Issue MD-N requires a new technical decision (<topic>). Run /research <topic> with related_phases=[NN], then /plan-context NN to reaggregate, then /plan-validate NN to reconfirm, then /plan-resolve NN to continue."`
 
-If at least one `MD-N` is present in phase mode, abort after listing them — do not proceed to `AskUserQuestion` for the other categories. The user must add the TDs first; re-entering the cycle brings them back here with a cleaner queue.
+If at least one `MD-N` is present in phase mode, abort after listing them — do not proceed to `pergunte ao usuário e espere a resposta` for the other categories. The user must add the TDs first; re-entering the cycle brings them back here with a cleaner queue.
 
 **Task mode — inline resolution allowed.** Task mode MD-N issues may be resolved inline via the "task-sem-research inline create" flow above. For each `MD-N`:
 
-1. Build a 2-4-option `AskUserQuestion` for the decision, labeling options with short names and optionally a brief description of each. If the issue's `Explicit choice:` clause lists options verbatim, use them.
+1. Pergunte ao usuário e espere a resposta, apresentando de 2 a 4 opções para a decisão e identificando cada uma com um nome curto e, opcionalmente, uma breve descrição. Se `Explicit choice:` lista opções literalmente, use-as.
 2. On the first accepted answer, run the "task-sem-research inline create" procedure (create decisions doc if missing, set `related_phases` once).
 3. Append a TD to the doc with the chosen option filled into `**Decision:**`.
 4. Add a `**Libraries:**` line if the chosen option implies specific libraries.
@@ -97,7 +96,7 @@ After task-mode `MD-N` handling (inline-resolved or deferred), proceed to Step 2
 
 For each open `UIG-N`:
 
-1. Build `AskUserQuestion` with a multi-choice question — option labels encode both the decision AND a pre-defined rationale bucket (since `AskUserQuestion` is choice-based and does NOT support free-form text input):
+1. Pergunte ao usuário e espere a resposta com uma pergunta de múltipla escolha; os rótulos das opções codificam a decisão e uma categoria de justificativa predefinida:
    - **(a) Run /screen-inventory extension run** (add verb to inventory) → `answers[UIG-X] = {choice: 'extension_run'}`.
    - **(b) Non-UI — backend service only** (no UI surface required) → `answers[UIG-X] = {choice: 'non_ui', rationale: 'backend_service'}`.
    - **(c) Non-UI — admin/internal only** (user-facing UI not part of this phase) → `answers[UIG-X] = {choice: 'non_ui', rationale: 'admin_only'}`.
@@ -128,31 +127,31 @@ For each open issue, construct a question with:
 
 **Two-pass resolve** (per `plan-pipeline/SKILL.md` soft preference):
 
-- **Pass 1 — Collect all answers.** Call `AskUserQuestion` in batches of up to 4 questions per call, sequentially until all open non-MD issues are asked. Collect every answer into an in-memory mapping `answers[issue_id] = {choice, target_td (if applicable), notes}`. Do not perform any Edit between `AskUserQuestion` calls.
+- **Pass 1 — Collect all answers.** Pergunte ao usuário e espere a resposta em lotes de até 4 perguntas, sequencialmente até que todos os issues abertos que não sejam MD tenham sido apresentados. Registre cada resposta no mapa em memória `answers[issue_id] = {choice, target_td (if applicable), notes}`. Não edite nada entre as perguntas.
 - **Pass 2 — Apply edits.** After all answers are in, translate them into edit tuples and apply (see Step 4).
 
 ### Step 4 — Apply edits in a deterministic order
 
 For each answered issue, determine the edit kind:
 
-- **Fill pending TD** — the user chose Option X for a `TD-YY` that was `_[pending]_`. Edit the decisions doc: replace `_[pending]_` under TD-YY with the chosen option letter or short name. If the chosen option implies specific libraries (mentioned in the option's prose description or surfaced explicitly in the `AskUserQuestion` choice label), append a `**Libraries:**` line to the TD block right after the `**Decision:**` line, listing them comma-separated. The `research/SKILL.md` template does not structure libraries inside `### Option X:` blocks — the library list is a fresh field resolve adds when materializing the decision.
+- **Fill pending TD** — the user chose Option X for a `TD-YY` that was `_[pending]_`. edit the decisions doc: replace `_[pending]_` under TD-YY with the chosen option letter or short name. If the chosen option implies specific libraries (mentioned in the option's prose description or surfaced explicitly in the `pergunte ao usuário e espere a resposta` choice label), append a `**Libraries:**` line to the TD block right after the `**Decision:**` line, listing them comma-separated. The `research/SKILL.md` template does not structure libraries inside `### Option X:` blocks — the library list is a fresh field resolve adds when materializing the decision.
 
 - **Supersede an existing TD** — the user chose an option that contradicts a previously decided TD-YY. Insert `<!-- status: superseded-by: {slug}/TD-ZZ -->` on the line immediately after `### TD-YY:` in the decisions doc. The superseding TD-ZZ must already exist (it was created by a prior /research cycle); if not, the issue should have been classified as MD and aborted earlier. The marker may be injected into **either** phase-scope or ad-hoc decisions docs (no doc-type restriction).
 
 - **Append revision to TD-YY** — the user's answer points to a previously decided TD-YY where the chosen Option letter is the **same** as the existing decision (so it's not a Supersede), AND the issue (`IC-N` typically) indicates a parameter/prose-level drift between the TD and current reality. Append a new entry to the `**Revisions:**` block of TD-YY in the decisions doc:
   - **Locate position.** Within TD-YY's range (`### TD-YY:` to next `### TD-` or `---`), find the `**Libraries:**` line. The Revisions block goes after it; if `**Revisions:**` already exists below `**Libraries:**`, append a new bullet at the end of the existing block. If absent, insert a new block.
-  - **Format the new entry.** `- {today's date YYYY-MM-DD via Bash 'date +%F'} — {one-liner derived from the issue's title} . Rationale: {bucket selected by the user via AskUserQuestion}.` Date is automatic (no user input). One-liner and rationale come from pre-defined option labels in the AskUserQuestion (`AskUserQuestion is choice-based and does NOT support free-form text input` — see line 100). To support the rationale field with no free-form text, the question MUST encode at least 2 short rationale buckets as option labels (e.g., `"Param updated to match new lib version"`, `"Param tightened by new policy"`, `"Path moved to follow ownership convention"`); the chosen label IS the rationale text.
-  - **Trigger detection.** During Pass 1, when an `AskUserQuestion` for an `IC-N` issue references a `target_td` whose `**Decision:**` is non-pending and the option offered matches the existing letter, surface `Append revision` as one of the answer options (alongside `Supersede` and `Reaffirm with no change`). The user picks; classification follows.
+  - **Format the new entry.** `- {today's date YYYY-MM-DD via run the command `date +%F`} — {one-liner derived from the issue's title} . Rationale: {bucket selected by the user in their answer}.` The date is automatic. The one-liner and rationale come from the predefined option labels; encode at least two short rationale choices in the question.
+  - **Trigger detection.** During Pass 1, when an `pergunte ao usuário e espere a resposta` for an `IC-N` issue references a `target_td` whose `**Decision:**` is non-pending and the option offered matches the existing letter, surface `Append revision` as one of the answer options (alongside `Supersede` and `Reaffirm with no change`). The user picks; classification follows.
   - The block may be appended to **either** phase-scope or ad-hoc decisions docs (no doc-type restriction; mirrors Supersede).
 
 - **Clarify without editing a TD** — the answer resolves an ambiguity (`AMB`) or dependency gap (`DG`) without a TD change (e.g., the user says "yes, this is in scope for Phase 02" and no decisions-doc field needs to flip). Record the clarification in `## Resolved Issues` of `validation.md` with a short note; no decisions-doc edit.
 
-- **Record non-UI / deferred capability** — the user chose (b), (c), (d), or (e) for a `UIG-N`. Edit `context.md`'s `## Non-UI / Deferred Capabilities` section:
-  - Locate the section via `Grep -n '^## Non-UI / Deferred Capabilities$' context.md`.
-  - **Case A — section present (post-integration context.md).** Read the bounded range `[S..E-1]` where `E` is the next `^## ` header.
+- **Record non-UI / deferred capability** — the user chose (b), (c), (d), or (e) for a `UIG-N`. edit `context.md`'s `## Non-UI / Deferred Capabilities` section:
+  - Locate the section via `search with line numbers '^## Non-UI / Deferred Capabilities$' context.md`.
+  - **Case A — section present (post-integration context.md).** read the bounded range `[S..E-1]` where `E` is the next `^## ` header.
     - If the body is `_None._` or an empty-table placeholder, replace with a table header + one row.
     - Otherwise, append a new row.
-  - **Case B — section absent (legacy context.md pre-integration, grep returns zero matches).** Create the section fresh. Locate the insertion point via `Grep -n '^## ' context.md`:
+  - **Case B — section absent (legacy context.md pre-integration, grep returns zero matches).** Create the section fresh. Locate the insertion point via `search with line numbers '^## ' context.md`:
     - Preferred insertion: immediately after `## UI Inventory` section (if present — find its end via the next `^## ` after the `## UI Inventory` start line).
     - Fallback insertion: immediately after `## Inherited Conventions` section.
     - Last resort: immediately before `## Testing Requirements` (this matches the canonical ordering in `plan-context/SKILL.md`).
@@ -168,57 +167,57 @@ For each answered issue, determine the edit kind:
 
 - **Mark TD as `Renders in: frontend-runtime` + flip UI Inventory to logic-only** — the user chose option **(d)** for an `IC-N` Scope-Subsection orphan check (per `plan-validate/SKILL.md` § Check 1 → Scope-Subsection orphan). The TD has `Scope: Frontend` and the receiving phase has no active UI surface; the user opts to re-classify the TD as FE-runtime architectural-transversal. **M3 produces 4 chained edits — all mandatory for the fix to be end-to-end functional. Skipping any of the four leaves the pipeline in an inconsistent state (decisions doc ahead of context.md, or context.md placeholders mismatched with subsequent A2 filter):**
 
-  - **Edit 1 — Inject (or replace) `**Renders in:** frontend-runtime` marker in the decisions doc.** Bounded-edit anchored on the TD's `**Decision:** {letter}` line. Three sub-cases (idempotency-driven):
-    - **Marker absent** (default case) → `Edit` with `old_string: '**Decision:** {letter}\n\n'` (or `'**Decision:** {letter}\n**Libraries:** ...'` when Libraries follows directly), `new_string: '**Decision:** {letter}\n**Renders in:** frontend-runtime\n\n'` (insert the marker line immediately after Decision, preserving the exact subsequent whitespace). When `**Libraries:**` is present right after Decision, anchor on `**Decision:** {letter}\n**Libraries:**` and insert the marker line between them — this preserves the canonical source ordering `Recommendation → Decision → Renders in → Libraries → Revisions → ---` documented in `research/SKILL.md` § "Renders in marker".
-    - **Marker present as `**Renders in:** ui-contracts`** (explicit author choice that needs flipping) → `Edit` with `old_string: '**Renders in:** ui-contracts'`, `new_string: '**Renders in:** frontend-runtime'`. Critical: do NOT insert a duplicate line; the absence-case anchor would produce two `**Renders in:**` lines in the same TD, producing undefined behavior in `decisions-detail-reader`'s extraction.
-    - **Marker already present as `**Renders in:** frontend-runtime`** (no-op case) → skip Edit 1 entirely; emit a one-line log to the user `"Marker already set on {slug}/TD-NN; proceeding with downstream edits (UI Inventory flip + context.md propagation)."`. Steps Edit 2-4 still run because context.md may be stale even when the source TD is correct (e.g., user edited the doc manually but did not re-run /plan-context).
+  - **edit 1 — Inject (or replace) `**Renders in:** frontend-runtime` marker in the decisions doc.** Bounded-edit anchored on the TD's `**Decision:** {letter}` line. Three sub-cases (idempotency-driven):
+    - **Marker absent** (default case) → edit with `old_string: '**Decision:** {letter}\r\n\r\n'` (or `'**Decision:** {letter}\r\n**Libraries:** ...'` when Libraries follows directly), `new_string: '**Decision:** {letter}\r\n**Renders in:** frontend-runtime\r\n\r\n'` (insert the marker line immediately after Decision, preserving the exact subsequent whitespace). When `**Libraries:**` is present right after Decision, anchor on `**Decision:** {letter}\r\n**Libraries:**` and insert the marker line between them — this preserves the canonical source ordering `Recommendation → Decision → Renders in → Libraries → Revisions → ---` documented in `research/SKILL.md` § "Renders in marker".
+    - **Marker present as `**Renders in:** ui-contracts`** (explicit author choice that needs flipping) → edit with `old_string: '**Renders in:** ui-contracts'`, `new_string: '**Renders in:** frontend-runtime'`. Critical: do NOT insert a duplicate line; the absence-case anchor would produce two `**Renders in:**` lines in the same TD, producing undefined behavior in `decisions-detail-reader`'s extraction.
+    - **Marker already present as `**Renders in:** frontend-runtime`** (no-op case) → skip edit 1 entirely; emit a one-line log to the user `"Marker already set on {slug}/TD-NN; proceeding with downstream edits (UI Inventory flip + context.md propagation)."`. Steps edit 2-4 still run because context.md may be stale even when the source TD is correct (e.g., user edited the doc manually but did not re-run /plan-context).
 
-  - **Edit 2 — Rewrite `## UI Inventory` body to the logic-only placeholder in context.md.** Bounded `Grep -n '^## UI Inventory$' context.md` → bounded read of `[S+1 .. E-1]` where E is the next `^## ` header. Edit substitutes the current body (any of: empty, deferred placeholder `_No screen inventory — UI↔API sync deferred…_`, or absent — in the absent case, insert the section at the canonical position per `plan-context/SKILL.md` Step 7 ordering rules) with the logic-only placeholder verbatim:
+  - **edit 2 — Rewrite `## UI Inventory` body to the logic-only placeholder in context.md.** Bounded `search with line numbers '^## UI Inventory$' context.md` → bounded read of `[S+1 .. E-1]` where E is the next `^## ` header. edit substitutes the current body (any of: empty, deferred placeholder `_No screen inventory — UI↔API sync deferred…_`, or absent — in the absent case, insert the section at the canonical position per `plan-context/SKILL.md` Step 7 ordering rules) with the logic-only placeholder verbatim:
     ```
     _Frontend-runtime only — no screen inventory needed for this phase.
     Run /screen-inventory <arg> if a UI surface is added in a future revision._
     ```
     The token-anchor `_Frontend-runtime only —` is the load-bearing literal that downstream `plan-build` Gate 9 + `plan-validate` body inference grep for. Do NOT paraphrase.
 
-  - **Edit 3 — Propagate marker to context.md `## Decisions Detail` + `## Decisions Index`.** **CRITICAL** — without this propagation, A2 filter on the next `/plan-build` reads stale context.md and ignores the freshly-injected marker, producing a no-op fix.
-    - **`## Decisions Detail` rewrite** — re-dispatch `decisions-detail-reader` (with `mode={mode}`, `identifier={slug}`) and rewrite the section in context.md via the existing mechanism documented in Step 5 below (Grep range, bounded Read, Edit substituting content). The agent's output contract emits `**Renders in:** frontend-runtime` in the per-TD block when the source TD has the marker — so the rewrite naturally picks up Edit 1's injection. **Marker injection/change is part of the trigger set documented at Step 5 below** (alongside `pending → decided`, `decided → superseded`, `**Revisions:**` appended, and the task-mode `inline-create` case); the Step 5 enumeration is canonical — do NOT maintain a parallel count here.
-    - **`## Decisions Index` row patch** — bounded `Grep -n '^| {slug}/TD-NN |' context.md` → Read the row → `Edit` with `old_string` (the current row, with `Renders in: —` in the 8th column when the column is rendered) → `new_string` (same row with `Renders in: frontend-runtime` in the 8th column). When the table is the legacy 7-column form (no `Renders in` column rendered because every TD's value was `—` before this edit), the patch must instead **regenerate the table header + all rows from the post-edit `decisions-reader` output** — adding the marker forces the column into existence. Easiest implementation: re-dispatch `decisions-reader` and rewrite the entire `## Decisions Index` table from its output (same mechanism as Step 5 below). **Marker injection/change is part of the trigger set documented at Step 4 step 5 below** (alongside the status-changed cases AND the task-mode `inline-create` case); the Step 4 step 5 enumeration is canonical — do NOT maintain a parallel count here.
+  - **edit 3 — Propagate marker to context.md `## Decisions Detail` + `## Decisions Index`.** **CRITICAL** — without this propagation, A2 filter on the next `/plan-build` reads stale context.md and ignores the freshly-injected marker, producing a no-op fix.
+    - **`## Decisions Detail` rewrite** — re-dispatch `decisions-detail-reader` (with `mode={mode}`, `identifier={slug}`) and rewrite the section in context.md via the existing mechanism documented in Step 5 below (search range, bounded file read, edit substituting content). The agent's output contract emits `**Renders in:** frontend-runtime` in the per-TD block when the source TD has the marker — so the rewrite naturally picks up edit 1's injection. **Marker injection/change is part of the trigger set documented at Step 5 below** (alongside `pending → decided`, `decided → superseded`, `**Revisions:**` appended, and the task-mode `inline-create` case); the Step 5 enumeration is canonical — do NOT maintain a parallel count here.
+    - **`## Decisions Index` row patch** — bounded `search with line numbers '^| {slug}/TD-NN |' context.md` → read the row → edit with `old_string` (the current row, with `Renders in: —` in the 8th column when the column is rendered) → `new_string` (same row with `Renders in: frontend-runtime` in the 8th column). When the table is the legacy 7-column form (no `Renders in` column rendered because every TD's value was `—` before this edit), the patch must instead **regenerate the table header + all rows from the post-edit `decisions-reader` output** — adding the marker forces the column into existence. Easiest implementation: re-dispatch `decisions-reader` and rewrite the entire `## Decisions Index` table from its output (same mechanism as Step 5 below). **Marker injection/change is part of the trigger set documented at Step 4 step 5 below** (alongside the status-changed cases AND the task-mode `inline-create` case); the Step 4 step 5 enumeration is canonical — do NOT maintain a parallel count here.
 
-  - **Edit 4 — Refresh `sources_mtime`** — apply the standard sources_mtime invariant (Hard rules) after Edit 1 mutated the decisions doc. Run `stat -c '%y' <decisions-doc>` and update the matching `context.md` frontmatter entry. (Edits 2 and 3 mutate context.md itself; staleness invariants on context.md are governed by the `/plan-validate` re-run, not by sources_mtime self-tracking.)
+  - **edit 4 — Refresh `sources_mtime`** — apply the standard sources_mtime invariant (Hard rules) after edit 1 mutated the decisions doc. Run `stat -c '%y' <decisions-doc>` and update the matching `context.md` frontmatter entry. (Edits 2 and 3 mutate context.md itself; staleness invariants on context.md are governed by the `/plan-validate` re-run, not by sources_mtime self-tracking.)
 
   Record the issue resolution in validation.md:
   - `resolved_by: marker_frontend_runtime` (the choice (d) bucket).
   - Append bullet to `## Resolved Issues` with `IC-X — TD {slug}/TD-NN re-classified as Renders in: frontend-runtime; UI Inventory body flipped to logic-only placeholder. Decisions Detail + Decisions Index row patched in context.md.`
 
   **Multi-marker M3 coalescing.** When validation.md has ≥2 IC-N orphan-checks resolved with (d) in the same `/plan-resolve` run, the 4 edits coalesce naturally via existing mechanisms — no special batching code needed:
-  - **Edit 1** (per-TD): applied once per affected TD. Each is bounded-anchored on its own TD heading; no interference.
-  - **Edit 2** (UI Inventory body rewrite): idempotent. The first M3 writes the placeholder; subsequent M3s detect the body already matches the logic-only placeholder and skip the Edit silently (defensive bounded grep `_Frontend-runtime only —` BEFORE attempting the Edit; if matched, the Edit is a no-op).
-  - **Edit 3a** (Decisions Detail rewrite via re-dispatch): single dispatch at the end of the resolve batch covers all markers injected — `decisions-detail-reader` re-extracts every current-scope TD, so the regenerated section reflects all M3 edits at once.
-  - **Edit 3b** (Decisions Index row patch): per-TD when the table already has the `Renders in` column rendered (8-column form). When the table is in legacy 7-column form, a single rewrite (regenerating the entire table) covers all rows — performed once at end of batch, after all per-TD Edits 1 are applied.
-  - **Edit 4** (sources_mtime refresh): single refresh at end of batch (existing invariant).
+  - **edit 1** (per-TD): applied once per affected TD. Each is bounded-anchored on its own TD heading; no interference.
+  - **edit 2** (UI Inventory body rewrite): idempotent. The first M3 writes the placeholder; subsequent M3s detect the body already matches the logic-only placeholder and skip the file edit silently (defensive bounded grep `_Frontend-runtime only —` BEFORE attempting the file edit; if matched, the file edit is a no-op).
+  - **edit 3a** (Decisions Detail rewrite via re-dispatch): single dispatch at the end of the resolve batch covers all markers injected — `decisions-detail-reader` re-extracts every current-scope TD, so the regenerated section reflects all M3 edits at once.
+  - **edit 3b** (Decisions Index row patch): per-TD when the table already has the `Renders in` column rendered (8-column form). When the table is in legacy 7-column form, a single rewrite (regenerating the entire table) covers all rows — performed once at end of batch, after all per-TD Edits 1 are applied.
+  - **edit 4** (sources_mtime refresh): single refresh at end of batch (existing invariant).
 
-  Result: M3 N-times does NOT duplicate heavy writes. Per-TD writes are limited to marker injection (Edit 1) and (in 8-column-table case) Decisions Index row patch (Edit 3b).
+  Result: M3 N-times does NOT duplicate heavy writes. Per-TD writes are limited to marker injection (edit 1) and (in 8-column-table case) Decisions Index row patch (edit 3b).
 
-**Edit order within the decisions doc:**
+**edit order within the decisions doc:**
 
-1. Locate each affected TD with `Grep -n '^### TD-' <file>` (one grep, full list of positions — cheap).
+1. Locate each affected TD with `search with line numbers '^### TD-' <file>` (one grep, full list of positions — cheap).
 2. For each edit, compute the bounded line range of the target TD (header line through the line before the next `### TD-` or EOF).
-3. Read that bounded range, compose the Edit's `old_string` from it (exact whitespace/punctuation preserved), and apply.
-4. Repeat for each affected TD. Never Read the full decisions doc.
+3. read that bounded range, compose the file edit's `old_string` from it (exact whitespace/punctuation preserved), and apply.
+4. Repeat for each affected TD. Never read the full decisions doc.
 
 **After all decisions-doc edits:**
 
 5. Patch `context.md`'s `## Decisions Index`:
-   - For each TD whose status changed (pending → decided, or decided → superseded, **or had a `**Renders in:**` marker injected/changed this run via the M3 (d) edit kind above**, or had a `**Revisions:**` block appended this run, **or was created on-the-fly via the task-mode `inline-create` case** — a brand-new TD whose row must be appended to the table): find the table row via `Grep -n '^| {slug}/TD-YY |' context.md`, Read that line only, Edit `old_string` → `new_string` with updated Status / Decision / Libraries / Renders in cells. For the `inline-create` case, no existing row matches the grep — append a new row to the end of the `## Decisions Index` table (or regenerate the entire table from a fresh `decisions-reader` dispatch when the new TD's marker forces the table from 7-column to 8-column form, per the M3 edit kind documentation above). The `inline-create` trigger keeps the Decisions Index row patch in lock-step with the Decisions Detail rewrite at Step 5 below — without it, task-mode `inline-create` would silently produce a `## Decisions Detail` entry with no matching `## Decisions Index` row. For revised TDs the Status/Decision/Libraries columns may be unchanged; the row update is still needed to refresh the **Revisions annotation row** (the `└─ Last revision: …` row introduced by `decisions-reader` per `decisions-reader.md` § Section 1). For marker-injected TDs the `Renders in` cell value flips from `—` (or `ui-contracts`) to `frontend-runtime`; if the table was previously rendered in 7-column form (every TD's value was `—`), the patch must regenerate the full table from a fresh `decisions-reader` dispatch to add the 8th column header, per the M3 edit kind documentation above.
+   - For each TD whose status changed (pending → decided, or decided → superseded, **or had a `**Renders in:**` marker injected/changed this run via the M3 (d) edit kind above**, or had a `**Revisions:**` block appended this run, **or was created on-the-fly via the task-mode `inline-create` case** — a brand-new TD whose row must be appended to the table): find the table row via `search with line numbers '^| {slug}/TD-YY |' context.md`, read that line only, edit `old_string` → `new_string` with updated Status / Decision / Libraries / Renders in cells. For the `inline-create` case, no existing row matches the grep — append a new row to the end of the `## Decisions Index` table (or regenerate the entire table from a fresh `decisions-reader` dispatch when the new TD's marker forces the table from 7-column to 8-column form, per the M3 edit kind documentation above). The `inline-create` trigger keeps the Decisions Index row patch in lock-step with the Decisions Detail rewrite at Step 5 below — without it, task-mode `inline-create` would silently produce a `## Decisions Detail` entry with no matching `## Decisions Index` row. For revised TDs the Status/Decision/Libraries columns may be unchanged; the row update is still needed to refresh the **Revisions annotation row** (the `└─ Last revision: …` row introduced by `decisions-reader` per `decisions-reader.md` § Section 1). For marker-injected TDs the `Renders in` cell value flips from `—` (or `ui-contracts`) to `frontend-runtime`; if the table was previously rendered in 7-column form (every TD's value was `—`), the patch must regenerate the full table from a fresh `decisions-reader` dispatch to add the 8th column header, per the M3 edit kind documentation above.
 
 6. Refresh `context.md`'s `sources_mtime` frontmatter (**sources_mtime invariant — see Hard rules**):
    - For every decisions doc this run edited (the phase-scope doc plus each ad-hoc doc whose TDs had their `**Decision:**` filled or superseded-by marker injected), run `stat -c '%y' <file>` to capture its current ISO-8601 mtime.
-   - Edit the matching `docs/decisions/technical-decisions-{slug}.md: "..."` line inside `context.md`'s frontmatter to the new value. Do NOT touch entries for docs that were not edited this run (their recorded mtime still matches reality).
+   - edit the matching `docs/decisions/technical-decisions-{slug}.md: "..."` line inside `context.md`'s frontmatter to the new value. Do NOT touch entries for docs that were not edited this run (their recorded mtime still matches reality).
    - Rationale: resolve mutated the decisions doc, which is a source tracked by `context.md`. Leaving `sources_mtime` pointing to the pre-edit mtime would cause `/plan-validate NN` to detect drift and abort on its next run, forcing a gratuitous `/plan-context NN` cycle.
 
 7. Patch `validation.md`:
    - In frontmatter `issues:`, flip each resolved issue's `status: open` to `status: resolved` and append `resolved_by: {slug}/TD-XX` (or `resolved_by: clarification` for Clarify-without-TD cases).
-   - Recompute `issue_count` in the frontmatter to match the number of remaining `status: open` entries after all flips are applied. Write the new value even if it reaches 0. This keeps the frontmatter coherent between resolve runs and next validate.
+   - Recompute `issue_count` in the frontmatter to match the number of remaining `status: open` entries after all flips are applied. write the new value even if it reaches 0. This keeps the frontmatter coherent between resolve runs and next validate.
    - In the body, remove the resolved issue's bullet from its Findings subsection and append a new bullet to `## Resolved Issues` with the same ID + summary + `resolved_by`.
    - Leave `status: dirty` / `status: clean` unchanged — `plan-validate` is the single source for that verdict; do not set `clean` here. The user reruns `/plan-validate NN` and validate decides. (Decoupling `status` from `issue_count` is intentional: `issue_count` is a raw counter; `status` is a verdict that also depends on whether re-running the checks would surface new issues, which only validate can determine.)
 
@@ -226,11 +225,11 @@ For each answered issue, determine the edit kind:
 
 After Step 4's deterministic edits have been applied (decisions doc, context.md `Decisions Index`, validation.md status flips, optional Non-UI / Deferred Capabilities row appends) and **before** Step 5's Context7 batch, dispatch any custom rules in `docs/rules/plan-resolve/`:
 
-1. `Glob docs/rules/plan-resolve/*.md`. If empty → skip Step 4.5; proceed to Step 5.
+1. `list docs/rules/plan-resolve/*.md`. If empty → skip Step 4.5; proceed to Step 5.
 2. For each file in alphabetic order:
    a. Bounded-read frontmatter. If `status: disabled`, skip silently.
-   b. Full Read + follow body. Rules run sequentially — edits made by an earlier rule are visible to later rules in the same dispatch. Bodies that depend on inter-rule ordering MUST document it.
-   c. The body has access to: the current `<slug>` (resolve target); all decisions docs in `docs/decisions/*.md` (read/write — same authority Step 4 has); `context.md`, `validation.md`, `library-refs.md` of the resolve target; the disk (Bash, Read, Grep, Glob, Edit).
+   b. full file read + follow body. Rules run sequentially — edits made by an earlier rule are visible to later rules in the same dispatch. Bodies that depend on inter-rule ordering MUST document it.
+   c. The body has access to: the current `<slug>` (resolve target); all decisions docs in `docs/decisions/*.md` (read/write — same authority Step 4 has); `context.md`, `validation.md`, `library-refs.md` of the resolve target; the disk (run the command, read, search, list, edit).
    d. **Side-effect rules are the norm here.** Most rules edit decisions docs / context.md / library-refs.md directly. Idempotency is the rule's responsibility (each write must be guarded with a "is this already applied?" check). Rule bodies emit no IC; they may append text to a per-rule output buffer that Step 6 concatenates into the next-command summary.
 
 3. If a rule modifies any file tracked by `sources_mtime`, the host's "sources_mtime invariant" (Hard rules) applies — refresh the matching entries via `stat` before Step 6.
@@ -246,10 +245,10 @@ After all rules processed, proceed to Step 5 (Context7 fetch + library-refs sync
 
 Keep both outputs in memory for the rest of step 5.
 
-**Filter Trace verification (REQUIRED, mirrors plan-context Step 2).** Both subagents emit a mandatory `## Filter Trace` block per their Output contracts. Even though the post-edit dispatch happens within the same pipeline run as plan-context's earlier dispatch (so no new ad-hoc docs SHOULD have appeared in between), the silent under-iteration bug is invocation-local — every dispatch of these readers must verify its own trace. Run the same three-part check used by plan-context Step 2:
+**Filter Trace verification (REQUIRED, mirrors plan-context Step 2).** Both custom agents emit a mandatory `## Filter Trace` block per their Output contracts. Even though the post-edit dispatch happens within the same pipeline run as plan-context's earlier dispatch (so no new ad-hoc docs SHOULD have appeared in between), the silent under-iteration bug is invocation-local — every dispatch of these readers must verify its own trace. Run the same three-part check used by plan-context Step 2:
 
-1. `Glob 'docs/decisions/technical-decisions-*.md'` from the main thread (metadata-only). Let `T_caller` and `set_caller` = the result count and basename set.
-2. **Per-agent count/set check.** For each of the two dispatched agents, parse its `## Filter Trace` preamble (`Globbed T={T} candidates...`) and table (`File` column → `set_agent`). Verify `T_caller == T_agent` AND `set_caller == set_agent`. On mismatch, abort with: `"{agent-name} Filter Trace incomplete: caller globbed {T_caller} files but agent traced {T_agent}. Missing from trace: [{set_caller \\ set_agent}]. The subagent silently skipped candidates — re-dispatch {agent-name} with explicit per-file enumeration."` where `{agent-name}` is the literal `decisions-reader` or `decisions-detail-reader`. Run both checks before aborting so the user sees all failures.
+1. `list files matching 'docs/decisions/technical-decisions-*.md'` from the main thread (metadata-only). Let `T_caller` and `set_caller` = the result count and basename set.
+2. **Per-agent count/set check.** For each of the two dispatched agents, parse its `## Filter Trace` preamble (`Globbed T={T} candidates...`) and table (`File` column → `set_agent`). Verify `T_caller == T_agent` AND `set_caller == set_agent`. On mismatch, abort with: `"{agent-name} Filter Trace incomplete: caller globbed {T_caller} files but agent traced {T_agent}. Missing from trace: [{set_caller \\ set_agent}]. The custom agent silently skipped candidates — re-dispatch {agent-name} with explicit per-file enumeration."` where `{agent-name}` is the literal `decisions-reader` or `decisions-detail-reader`. Run both checks before aborting so the user sees all failures.
 3. **Cross-agent consistency check.** Build `set_kept_R` for decisions-reader by collecting `File` column values where `Decision == kept`; build `set_kept_D` identically for decisions-detail-reader. The two readers MUST agree on the kept set. On divergence, abort with: `"decisions-reader and decisions-detail-reader disagree on which docs were kept: only-in-reader=[set_kept_R \\ set_kept_D], only-in-detail-reader=[set_kept_D \\ set_kept_R]. One or both under-iterated; re-dispatch both."`
 
 4. **`decisions-detail-reader` TD count match (FUNCTIONAL hard gate).** Derive `kept_files` from the agent's `## Filter Trace` table: collect `File` column values where `Decision == kept`, prefix with `docs/decisions/`. Compute `expected = sum over kept_files of: grep -cE '^\*\*Decision:\*\* [A-Z]' <kept_file>` and `actual = grep -cE '^### [a-z0-9-]+/TD-[0-9]+' <agent_output>`. On `actual != expected`, abort: `"decisions-detail-reader TD count mismatch: expected={expected} decided TDs across kept files, agent emitted {actual}. Re-dispatch decisions-detail-reader."`
@@ -264,18 +263,18 @@ Keep both outputs in memory for the rest of step 5.
 
 **Rewrite `## Decisions Detail` in context.md.** Triggered whenever any TD's status changed in this run (pending → decided, or decided → superseded, **or had a `**Renders in:**` marker injected/changed via the M3 (d) edit kind in Step 4 above**, or had a `**Revisions:**` block appended), including the inline-create case in task mode (a brand-new TD was written). The section must reflect the current set of decided current-scope TDs, their `**Renders in:**` markers (when present), and the latest Revisions blocks — `decisions-detail-reader` now emits per-TD in the `Recommendation → Renders in (when present) → Libraries → Revisions` order per its updated output contract. In task mode, if the decisions doc was just created on-the-fly, `decisions-detail-reader` returns the single TD block; the rewrite creates `## Decisions Detail` (where previously it was the `_No current-scope TDs._` placeholder). **Marker-injection-only triggers** (TD's status was already `decided` and only the `Renders in` value flipped) ARE in the trigger set — without this extension, M3 (d) edits to context.md would not propagate to `## Decisions Detail`, leaving A2 filter on the next `/plan-build` reading stale data and mis-classifying the TD into the wrong subsection.
 
-1. Use the `decisions-detail-reader` output already captured in the batch dispatch above. It returns a `## Decisions Detail for Phase NN / slice {slug}` (phase mode) or `## Decisions Detail for Task {slug}` (task mode) block reflecting the post-edit state. Superseded and still-pending TDs are naturally absent (the subagent skips them).
+1. Use the `decisions-detail-reader` output already captured in the batch dispatch above. It returns a `## Decisions Detail for Phase NN / slice {slug}` (phase mode) or `## Decisions Detail for Task {slug}` (task mode) block reflecting the post-edit state. Superseded and still-pending TDs are naturally absent (the custom agent skips them).
 2. Locate the range of `## Decisions Detail` in context.md:
-   - `Grep -n '^## Decisions Detail$' <context.md>` → start line S (the `$` anchor avoids matching `## Inherited Decisions Detail`).
-   - `Grep -n '^## ' <context.md>` → find the next H2 after S → end line E-1.
-3. `Edit` context.md: `old_string` is the current content of range [S..E-1] (bounded Read first, then compose the Edit); `new_string` is the subagent's output with the heading renamed from `## Decisions Detail for Phase NN / slice {slug}` (or `## Decisions Detail for Task {slug}`) to the canonical `## Decisions Detail` (no suffix).
+   - `search with line numbers '^## Decisions Detail$' <context.md>` → start line S (the `$` anchor avoids matching `## Inherited Decisions Detail`).
+   - `search with line numbers '^## ' <context.md>` → find the next H2 after S → end line E-1.
+3. edit context.md: `old_string` is the current content of range [S..E-1] (bounded file read first, then compose the file edit); `new_string` is the custom agent's output with the heading renamed from `## Decisions Detail for Phase NN / slice {slug}` (or `## Decisions Detail for Task {slug}`) to the canonical `## Decisions Detail` (no suffix).
 4. **Do NOT touch `## Inherited Decisions Detail`.** That section is owned by `plan-context` (populated via phases-reader) and only regenerates on full context.md regeneration. Resolve does not dispatch phases-reader.
 5. If `## Decisions Detail` does not exist in context.md (old format pre-dating this feature), skip silently — the next `/plan-context NN` run will regenerate context.md with both sections present.
 
 **Build the target library set.** Instead of limiting to "libs decided this run", compute the full set of libraries that should be cached for the current scope (phase or task):
 
 1. From the decisions-reader output above, enumerate every TD whose `Libraries` column is non-`—` and whose `Status` is `decided` (ignore `pending` and `superseded-by ...`). Split each Libraries cell on `,` and trim each lib name; a cell with `argon2, bcrypt` produces two entries (`argon2`, `bcrypt`). Scoped package names like `@nestjs/jwt` are single entries (no comma inside names). Collect every lib name into a flat set.
-2. Read the current target dir's `library-refs.md` (i.e., `{target_dir}/library-refs.md`, where `{target_dir}` is `docs/phases/phase-NN-{slug}/` in phase mode or `docs/tasks/task-{slug}/` in task mode) if it exists (bounded — top of file); collect the keys of `libs:` in its frontmatter.
+2. read the current target dir's `library-refs.md` (i.e., `{target_dir}/library-refs.md`, where `{target_dir}` is `docs/phases/phase-NN-{slug}/` in phase mode or `docs/tasks/task-{slug}/` in task mode) if it exists (bounded — top of file); collect the keys of `libs:` in its frontmatter.
 3. **Target set = libraries in (1) NOT already in (2).** This covers both "just filled in this resolve run" and "decided in a prior run but library-refs.md is missing the entry (e.g., file was deleted, or decided cross-scope in a sibling pipeline)".
 
 **If the target set is empty, skip to step 6.**
@@ -291,7 +290,7 @@ Keep both outputs in memory for the rest of step 5.
 
    ```
    For each `MM` in the ad-hoc's `related_phases`:
-     Glob docs/phases/phase-MM-*/library-refs.md (expect ≥0 matches — zero matches = skip silently, ≥1 = byte-copy to each)
+     list docs/phases/phase-MM-*/library-refs.md (expect ≥0 matches — zero matches = skip silently, ≥1 = byte-copy to each)
      byte-copy the current target's library-refs.md to each match.
    ```
 
@@ -332,9 +331,9 @@ Do not infer or compute `clean` status here — per shared convention, only `pla
 
 - **Phase mode — never create new TDs.** `MD-N` aborts with a /research instruction; never invent TDs to close an MD in phase mode.
 - **Task mode — may create TDs on-the-fly** to resolve `MD-N`, but only via the "task-sem-research inline create" procedure. TDs born this way are written with `**Decision:**` already filled (never `_[pending]_`). `plan-resolve` never touches `## Capability Coverage` in task mode (the section does not exist).
-- **Never skip `AskUserQuestion`** for IC/AMB/DG/ICC/OQ. Even when the answer seems obvious, surface to the user — this stage's contract is "user decides, agent transcribes".
-- **Two-pass order is mandatory.** Collect all answers before any Edit. Partial-state failures (Context7 down, Edit conflict) are easier to recover when decisions-doc edits are batched.
-- **Bounded reads only.** Never Read the full decisions doc — always grep for TD header positions first, then Read the target range. Same for context.md and validation.md (their frontmatter first, then the relevant section).
+- **Never skip `pergunte ao usuário e espere a resposta`** for IC/AMB/DG/ICC/OQ. Even when the answer seems obvious, surface to the user — this stage's contract is "user decides, agent transcribes".
+- **Two-pass order is mandatory.** Collect all answers before any edit. Partial-state failures (Context7 down, edit conflict) are easier to recover when decisions-doc edits are batched.
+- **Bounded reads only.** Never read the full decisions doc — always grep for TD header positions first, then read the target range. Same for context.md and validation.md (their frontmatter first, then the relevant section).
 - **No writes to project-plan.md.** If a resolution would require editing project-plan (e.g., a capability reword), emit instead: `"Issue <ID> requires editing docs/project-plan.md. Make the edit and rerun /plan-context NN + /plan-validate NN + /plan-resolve NN."` — abort for that issue specifically.
 - **Superseded marker ownership.** Injecting `<!-- status: superseded-by: ... -->` is exclusive to this stage. `research/SKILL.md` documents the convention but does not write the marker; `plan-validate` / `plan-build` read it but do not write it. Markers may be injected into either phase-scope or ad-hoc decisions docs (no scope restriction).
 - **Revisions block ownership.** Appending `**Revisions:**` block entries is shared between this stage (when an `IC-N` answer triggers the `Append revision to TD-YY` classification) and the `/decide` skill (front-door for ad-hoc parameter changes). `research/SKILL.md` documents the format; `decisions-reader` and `decisions-detail-reader` surface it. `plan-validate` / `plan-build` read but do not write. Manual editor edits are also permitted — the format is human-friendly and append-only by convention.

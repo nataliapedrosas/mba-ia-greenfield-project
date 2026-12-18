@@ -143,13 +143,13 @@ playwright-cli run-code "async page => {
 ## Clipboard
 
 ```bash
-# Read clipboard (requires permission)
+# read clipboard (requires permission)
 playwright-cli run-code "async page => {
   await page.context().grantPermissions(['clipboard-read']);
   return await page.evaluate(() => navigator.clipboard.readText());
 }"
 
-# Write to clipboard
+# write to clipboard
 playwright-cli run-code "async page => {
   await page.evaluate(text => navigator.clipboard.writeText(text), 'Hello clipboard!');
 }"

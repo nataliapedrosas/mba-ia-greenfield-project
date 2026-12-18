@@ -1,7 +1,6 @@
 ---
 name: screen-inventory
 description: "Generate a screen inventory for a project phase or task. Infers which screens need to be built or updated from the phase's capabilities (phase mode) or from the task's scope prose (task mode), asks the user for the corresponding Figma URLs, then extracts each screen's components via the Figma MCP, classifies them by behavior (Presentational / Local-interactive / Server-connected), and maps server-connected components to capabilities or scope. Use whenever the user asks to inventory screens, extract components from Figma for planning, or prepare the front-end inputs before /plan-context — including variations like 'inventariar as telas', 'inventário de telas da fase NN', 'screen inventory NN', 'screen inventory <task-slug>', 'extrair componentes do Figma', or any mention of connecting Figma screens to planning before plan-context runs. Accepts a phase number (integer) OR a task slug (string), optionally with an upfront list of Figma URLs."
-disable-model-invocation: true
 ---
 
 # Screen Inventory
@@ -12,7 +11,7 @@ This skill is the front-end counterpart of `research`. It produces **verbs of in
 
 ## Output Contract
 
-Downstream skills — `plan-context`, `plan-build`, and `implement` — depend on the following seven fields as the **public API** of the inventory document. Any change to their name, format, or location must be coordinated with those skills; a silent rename breaks the contract. The `inventory-digest-reader` subagent dispatched by `plan-context` consumes fields 1–5 to build the `## UI Inventory` digest in `context.md`; `/plan-build` consumes all seven fields via bounded reads of the inventory file when expanding `UI Contracts` per-screen; `implement` consumes field 2 (Figma URL) when executing screen SIs via `figma:figma-implement-design`.
+Downstream skills — `plan-context`, `plan-build`, and `implement` — depend on the following seven fields as the **public API** of the inventory document. Any change to their name, format, or location must be coordinated with those skills; a silent rename breaks the contract. The `inventory-digest-reader` custom agent dispatched by `plan-context` consumes fields 1–5 to build the `## UI Inventory` digest in `context.md`; `/plan-build` consumes all seven fields via bounded reads of the inventory file when expanding `UI Contracts` per-screen; `implement` consumes field 2 (Figma URL) when executing screen SIs via `figma:figma-implement-design`.
 
 The **Inventory Output Contract Validation** rule below is the canonical checker (self-contained in this skill; no external reference). This skill itself enforces the checker before flipping `Status: Pending` → `Status: Validated` — downstream consumers trust the `Validated` flag and do not re-run the contract check. `plan-validate`'s `UIG-N` check validates **capability coverage** (join-table completeness), not the seven load-bearing fields.
 
@@ -23,7 +22,7 @@ The **Inventory Output Contract Validation** rule below is the canonical checker
 3. **Component inventory table with `Type` column** — every row must be classified as `Presentational | Local-interactive | Server-connected`. `/plan-build` filters on `Server-connected` rows to build the `UI ↔ API Traceability Matrix` in the final plan artifact.
 4. **`Reuse?` field per component** — three valid forms:
    - **`<path>`** — path to an existing DS component (e.g., `components/ui/button.tsx`); component is already in-repo and ready to be reused. `In DS?` is `✓`. **Existence is determined against the filesystem snapshot built in `## Context` step 6 — NOT against Figma's Code Connect map** (which can lag behind reality and report a path that has not yet been authored). When the snapshot is empty or the path is absent from it, emit form 2 (`<path> (new)`) instead.
-   - **`<path> (new)`** — path to a component that is **planned but not yet created** (e.g., `components/ui/icon-button.tsx (new)`). The path is the canonical target the implementer will materialize during `/implement`; the suffix marks it as not-yet-existing. `In DS?` is `✗` (or remains `✗` even when a path is supplied — see Subagent prompt on inheritance rules). The `(new)` suffix is the **load-bearing detection signal** for `phase-b.md` § B2.6 (bootstrap SI synthesis) — `/plan-build` sweeps these markers to emit author + test SIs for the planned components. Stripping or normalizing the suffix downstream silently disables B2.6 detection.
+   - **`<path> (new)`** — path to a component that is **planned but not yet created** (e.g., `components/ui/icon-button.tsx (new)`). The path is the canonical target the implementer will materialize during `/implement`; the suffix marks it as not-yet-existing. `In DS?` is `✗` (or remains `✗` even when a path is supplied — see custom agent prompt on inheritance rules). The `(new)` suffix is the **load-bearing detection signal** for `phase-b.md` § B2.6 (bootstrap SI synthesis) — `/plan-build` sweeps these markers to emit author + test SIs for the planned components. Stripping or normalizing the suffix downstream silently disables B2.6 detection.
    - **`new`** (bare literal, no path) — pure-DOM element (e.g., `<h1>`, `<p>`, helper text, inline link) rendered directly inside the screen Xa SI. No bootstrap SI is generated; no path target exists. `In DS?` is `✗`.
 
    Feeds the "Reused DS components" block of each UI Contract and the `figma-implement-design` context for existing-component wiring. Downstream consumers (`templates/tech-specs/ui-contracts.md`, `inventory-digest-reader`) are required to preserve the form byte-verbatim — see `## Field derivation for UI Contracts` for the contractual invariant.
@@ -31,7 +30,7 @@ The **Inventory Output Contract Validation** rule below is the canonical checker
 6. **`### Observations` subsection per screen** — heading must exist even if empty. `/plan-build` routes its contents through a **7-bucket classifier** when rendering UI Contracts: **validation blocker** (→ FAILED mid-build), **open question** (→ `## Open questions` section, ingested as OQ-N by plan-validate), **TD mention** (→ TD cross-ref inside Technical Specifications), **a11y** (→ Accessibility notes on the screen's UI Contract), **interaction** (→ `*Interactions:*` sub-block of Behaviors on the screen's UI Contract), **reuse** (→ Reused DS components note), **other** (→ ignored silently).
 7. **`## Open questions` section** — heading must exist even if empty. `plan-validate` ingests each entry as an OQ-N (unresolved open question) during the UI coherence checks.
 
-**Not part of the contract (internal to this skill):** progress-file fields (Status, Screens counter, Decisions log), cross-phase `see screen:` notes, validation diagnostics, the Reconciliation summary table. These can change shape without breaking downstream consumers. The `In DS?` column is **internal in the sense that downstream consumers do not grep it directly** — they read the `Reuse?` form per item 4 — **however, its `✓`/`✗` value is contractually paired with the `Reuse?` form** (`✓` ↔ form 1, `✗` ↔ forms 2 and 3) and follows the precedence rules in the sub-agent prompt template. Display shape may evolve; pairing semantics cannot.
+**Not part of the contract (internal to this skill):** progress-file fields (Status, Screens counter, Decisions log), cross-phase `see screen:` notes, validation diagnostics, the Reconciliation summary table. These can change shape without breaking downstream consumers. The `In DS?` column is **internal in the sense that downstream consumers do not grep it directly** — they read the `Reuse?` form per item 4 — **however, its `✓`/`✗` value is contractually paired with the `Reuse?` form** (`✓` ↔ form 1, `✗` ↔ forms 2 and 3) and follows the precedence rules in the custom agent prompt template. Display shape may evolve; pairing semantics cannot.
 
 ### Inventory Output Contract Validation (canonical)
 
@@ -64,15 +63,15 @@ Skip criteria apply equally in phase and task mode. In task mode, the "phase is 
      - If `covers_capabilities: [...]` is populated → those bullets (verbatim) are the scope source. Every server-connected verb must map to a bullet in `covers_capabilities`, not to any arbitrary phase bullet. This prevents verbs from leaking across slices.
      - If `covers_capabilities` is omitted (monolithic phase) → fall back to `docs/project-plan.md` → `### Fase NN — ...` section. Capabilities there are the source of truth; every verb maps verbatim to a phase bullet.
      - In both cases, `project-plan.md` is still read for phase title, neighbors, and deliverables context, but verb-to-capability mapping uses `covers_capabilities` when present.
-   - **Task mode** (string arg): `docs/tasks/task-{slug}/context.md → ## Scope` (read bounded — `Grep -n '^## Scope$' ...` then bounded read to next `^## `). Capability column of the verbs table in task mode holds free-form prose derived from the scope, not verbatim bullets.
+   - **Task mode** (string arg): `docs/tasks/task-{slug}/context.md → ## Scope` (read bounded — `search with line numbers '^## Scope$' ...` then bounded read to next `^## `). Capability column of the verbs table in task mode holds free-form prose derived from the scope, not verbatim bullets.
    - **Task mode — if `context.md` does not exist yet:** abort with canonical next-command: `"Task scope not defined — context.md missing. Run /plan-context {slug} first to establish task scope, then /screen-inventory {slug} to inventory screens."`. Screen-inventory does NOT accept inline prose args — scope must come from context.md. Co-ownership of bootstrap (per plan `Decisão #18`) means screen-inventory **can create the dir** for its own files (inventory.md, inventory.progress.md), but scope-prose-definition remains plan-context's responsibility. In practice, plan-context runs first in task mode regardless; the co-ownership is a defensive guarantee that screen-inventory doesn't fail on a missing dir if plan-context somehow didn't complete directory writes.
 2. **`docs/decisions/`** — filter by `Scope=Frontend|Cross-layer` (Backend-only TDs don't influence classification); read the full body of each relevant row, since some decisions shape component classification. In **phase mode**, read TDs from the slice's own phase-scope doc (`technical-decisions-{slug}.md`), plus ad-hoc TDs with `NN ∈ related_phases`, plus sibling phase-scope docs listed in this slice's `depends_on_slices` frontmatter (for inherited cross-layer contracts). In **task mode**, read the task's own decisions doc (`technical-decisions-{slug}.md`) if it exists; no auto-inclusion of prior-phase TDs (those shaped existing code, not new task scope). If the decisions doc does not exist yet, the inventory can still be generated; flag it so `plan-context` knows.
 3. **`docs/phases/`** — already planned phases, for format and tone consistency reference only. Do not pull technical decisions from here.
-4. **`docs/inventories/`** — previous inventories. Read them for format consistency and to detect cross-phase reuse: when the parent spots a component that was already inventoried in a prior phase and still exists unchanged, it passes the prior classification to the sub-agent via the "Already-classified components" bullet of the prompt template (same channel used for intra-phase reuse), so the sub-agent reuses it instead of re-classifying.
+4. **`docs/inventories/`** — previous inventories. read them for format consistency and to detect cross-phase reuse: when the parent spots a component that was already inventoried in a prior phase and still exists unchanged, it passes the prior classification to the custom agent via the "Already-classified components" bullet of the prompt template (same channel used for intra-phase reuse), so the custom agent reuses it instead of re-classifying.
 
-   **Cross-phase promotion of `(new)` markers.** When the parent finds a component in a prior inventory with `In DS?: ✗` AND a `Reuse?` path carrying the `(new)` suffix (form 2), AND that path is present in the **step-6 filesystem snapshot** built below (i.e., the prior phase's planned component has since been authored in-repo), **override the inherited entry before passing it to the sub-agent**: emit `In DS?: ✓` AND the `Reuse?` path **with the `(new)` suffix stripped** (form 1). Without this promotion, a planned component that was implemented in a later phase would persist forever as `(new)` in every subsequent inventory, and `phase-b.md` § B2.6 would re-emit a redundant bootstrap SI for an already-existing file. The promotion only fires for **form-2 inherited entries** with a path; form-3 inherited entries (bare `new`, pure-DOM) never have a path to compare against and pass through verbatim.
+   **Cross-phase promotion of `(new)` markers.** When the parent finds a component in a prior inventory with `In DS?: ✗` AND a `Reuse?` path carrying the `(new)` suffix (form 2), AND that path is present in the **step-6 filesystem snapshot** built below (i.e., the prior phase's planned component has since been authored in-repo), **override the inherited entry before passing it to the custom agent**: emit `In DS?: ✓` AND the `Reuse?` path **with the `(new)` suffix stripped** (form 1). Without this promotion, a planned component that was implemented in a later phase would persist forever as `(new)` in every subsequent inventory, and `phase-b.md` § B2.6 would re-emit a redundant bootstrap SI for an already-existing file. The promotion only fires for **form-2 inherited entries** with a path; form-3 inherited entries (bare `new`, pure-DOM) never have a path to compare against and pass through verbatim.
 5. **Figma inputs** — the phase number is required at the start of the session. Figma URLs with nodeIds are collected during "Figma inputs" below: either provided upfront by the user as a shortcut, or gathered after Step 1 screen inference. Both paths converge on the same reconciled screen list before any Figma MCP call is made.
-6. **Filesystem DS snapshot — canonical `In DS?` source.** `Glob <frontend-subproject>/components/**/*.{tsx,ts}` to build the set of paths that actually exist in-repo. `<frontend-subproject>` resolves from the slice's phase-scope decisions doc (phase mode) or the task's `context.md` (task mode); role-to-directory disambiguation follows the canonical hierarchy used elsewhere in this skill (inspect directory layout → cross-reference `docs/project-plan.md` § Subprojects → ask via `AskUserQuestion` on ambiguity — do not guess). The resulting set is the **canonical source of truth for `In DS? ✓` vs `✗`** and is passed to every dispatched sub-agent via the "Filesystem-existing DS paths" bullet of the prompt template (see "What the parent passes to each sub-agent" below). When the directory is empty (greenfield) or missing entirely, the set is empty; sub-agents then mark every Reuse? path with the `(new)` suffix per Output Contract item 4 form 2. This step closes the gap where Figma's Code Connect map could falsely suggest a component exists in-repo when the file has not yet been authored.
+6. **Filesystem DS snapshot — canonical `In DS?` source.** `list files matching <frontend-subproject>/components/**/*.{tsx,ts}` to build the set of paths that actually exist in-repo. `<frontend-subproject>` resolves from the slice's phase-scope decisions doc (phase mode) or the task's `context.md` (task mode); role-to-directory disambiguation follows the canonical hierarchy used elsewhere in this skill (inspect directory layout → cross-reference `docs/project-plan.md` § Subprojects → ask via `pergunte ao usuário e espere a resposta` on ambiguity — do not guess). The resulting set is the **canonical source of truth for `In DS? ✓` vs `✗`** and is passed to every dispatched custom agent via the "Filesystem-existing DS paths" bullet of the prompt template (see "What the parent passes to each custom agent" below). When the directory is empty (greenfield) or missing entirely, the set is empty; custom agents then mark every Reuse? path with the `(new)` suffix per Output Contract item 4 form 2. This step closes the gap where Figma's Code Connect map could falsely suggest a component exists in-repo when the file has not yet been authored.
 
 ## Session state — progress file and resume
 
@@ -100,7 +99,7 @@ _(where `{name}` is `phase-NN-{slug}` in phase mode OR `task-{slug}` in task mod
 | 2 | Tela de login                | ABC123:1234:10       | in_progress  |
 | 3 | Tela de confirmação de conta | ABC123:1234:20       | pending      |
 
-Status values: `pending` | `in_progress` | `completed`. The mixed state above reflects a session interrupted mid-dispatch; in a clean run, rows transition together from `pending` → `in_progress` → `completed` because all sub-agents are dispatched and returned in the same turn.
+Status values: `pending` | `in_progress` | `completed`. The mixed state above reflects a session interrupted mid-dispatch; in a clean run, rows transition together from `pending` → `in_progress` → `completed` because all custom agents are dispatched and returned in the same turn.
 
 ## Screens removed as out-of-scope
 
@@ -118,7 +117,7 @@ Run these checks before Figma inputs Step 1 — stop and ask rather than guessin
 
 - **Phase exists in `docs/project-plan.md`** (the `### Fase NN — …` section matching the phase number). If not, stop.
 - **Look for an existing progress file.** If found:
-  - Read the Reconciled screen list → skip Figma inputs Steps 1–4 entirely (screens, URLs, parsed IDs, and file headers all already exist). The parent still reads the phase section of `docs/project-plan.md` here so it has the capabilities to pass to the sub-agents it's about to dispatch — only the inference and URL-collection work is skipped.
+  - read the Reconciled screen list → skip Figma inputs Steps 1–4 entirely (screens, URLs, parsed IDs, and file headers all already exist). The parent still reads the phase section of `docs/project-plan.md` here so it has the capabilities to pass to the custom agents it's about to dispatch — only the inference and URL-collection work is skipped.
   - Run the **Token drift detection** subsection below — pass any `fileKey:nodeId` from the reconciled list (all entries reference the same file-level variable collections).
   - Resume from the first screen whose status is `pending` or `in_progress`, and tell the user: `"Encontrado progress file com X/Y telas completas. Retomando a partir de: <screen name>."`
   - If all screens are `completed` but `Status` is still `in_progress`, skip screen processing and go straight to the Final sections flow (which runs the cross-screen Validation section first, then builds the Reconciliation summary and Open questions), then mark `completed`.
@@ -134,15 +133,15 @@ An extension run happens when the user adds a new screen to an inventory that is
 1. **Collect the new screen's URL** (Figma inputs Steps 2–3 for that screen only). Parse fileKey and nodeId.
 2. **Update the progress file.** Append a new row to the Reconciled screen list with status `pending`. Update `Screens: N/(N+1) completed`. Keep `Status: completed` — do not revert to `in_progress`.
 3. **Flip the inventory file `Status` from `Validated` to `Pending`** — it is no longer validated until all post-addition steps finish.
-4. **Dispatch the sub-agent** for the new screen, following the sub-agent prompt template. Pass already-classified components from ALL existing screens in the inventory (not just the new one) using the extended format including `In DS?`.
-5. **Process the returned block** following "Parent processing after sub-agents return" steps 1–4 (append, collect `[DECISION: ...]`, resolve, consolidate).
+4. **Dispatch the custom agent** for the new screen, following the custom agent prompt template. Pass already-classified components from ALL existing screens in the inventory (not just the new one) using the extended format including `In DS?`.
+5. **Process the returned block** following "Parent processing after custom agents return" steps 1–4 (append, collect `[DECISION: ...]`, resolve, consolidate).
 6. **Run cross-screen Validation in full**, including the staleness check on existing Observations (see Validation section below). If issues are found, stop and resolve before continuing.
 7. **Re-generate Reconciliation summary and Open questions in their entirety**, re-reading all screens (old and new). Do not patch individual rows — re-write both sections from scratch to avoid stale phrasing.
 8. **Flip statuses back**: set inventory `Status: Validated` and update progress file `Screens: (N+1)/(N+1) completed`.
 
 ### Token drift detection (non-blocking, advisory)
 
-Advisory, read-only check: warns if Figma design tokens have drifted from the frontend subproject's design-tokens CSS file, so the inventory is not classifying against stale CSS. Never blocks — only warns. Resolve the design-tokens CSS path from the frontend subproject's framework convention (e.g., Next.js App Router → `app/globals.css`; Vite/CRA → `src/index.css`). If the path cannot be resolved unambiguously, ask the user via `AskUserQuestion`.
+Advisory, read-only check: warns if Figma design tokens have drifted from the frontend subproject's design-tokens CSS file, so the inventory is not classifying against stale CSS. Never blocks — only warns. Resolve the design-tokens CSS path from the frontend subproject's framework convention (e.g., Next.js App Router → `app/globals.css`; Vite/CRA → `src/index.css`). If the path cannot be resolved unambiguously, ask the user via `pergunte ao usuário e espere a resposta`.
 
 **When:** during Preflight on a resume run, or right after Figma inputs Step 3 on a fresh run (before Step 4 creates the files, so aborting is cheap).
 
@@ -221,7 +220,7 @@ Before moving on to Step 4, run the **Token drift detection** subsection (under 
 
 ### Step 4: Create the inventory and progress files
 
-Before dispatching any sub-agent, create both files on disk. All later operations are `Edit` insertions into pre-existing structure, which makes parent processing simple and the progress file meaningful on resume.
+Before dispatching any custom agent, create both files on disk. All later operations are edit insertions into pre-existing structure, which makes parent processing simple and the progress file meaningful on resume.
 
 **Paths (mode-dependent):**
 
@@ -245,7 +244,7 @@ Rationale: narrow co-ownership (per plan `Decisão #18`) — screen-inventory cr
 - Phase mode: `# phase-NN-{slug} — Screen Inventory`
 - Task mode: `# task-{slug} — Screen Inventory`
 
-Write the header from the "Output structure" template (`Status: Pending`, current date, `Screens in scope: N`), followed **directly** by an empty `## Reconciliation summary` heading and an empty `## Open questions` heading. Screen sections are inserted later via `Edit`, each one placed immediately before the `## Reconciliation summary` heading — so insertion order in the file matches the order in the Reconciled screen list, and the two final sections stay anchored at the end.
+write the header from the "Output structure" template (`Status: Pending`, current date, `Screens in scope: N`), followed **directly** by an empty `## Reconciliation summary` heading and an empty `## Open questions` heading. Screen sections are inserted later via edit, each one placed immediately before the `## Reconciliation summary` heading — so insertion order in the file matches the order in the Reconciled screen list, and the two final sections stay anchored at the end.
 
 **Progress file** — write the header with `Status: in_progress` and `Screens: 0/N completed`, followed by the Reconciled screen list with `fileKey:nodeId` parsed in Step 3 (every row initially `pending`). Include the "Screens removed as out-of-scope" and "Decisions log" headings even if empty — any entries produced during Step 2 go in at creation time: removals into "Screens removed as out-of-scope", resolved `[DECISION: ...]` markers into "Decisions log".
 
@@ -253,35 +252,35 @@ Only after both files exist do you move on to "How to extract structure from Fig
 
 ## How to extract structure from Figma
 
-Figma extraction is **always delegated to sub-agents via the `Agent` tool**, one per screen that still needs extraction (all screens on a fresh run; just the `pending`/`in_progress` rows on resume). For multi-screen phases, spawn them in parallel in a single turn (multiple `Agent` tool calls in one message). Each sub-agent has its own context window, so the raw output of `get_design_context` + `get_screenshot` never enters the parent's context — the parent only sees the sub-agent's structured return, a markdown block ready to paste into the inventory file.
+For each screen that still needs extraction (all screens on a fresh run; only `pending`/`in_progress` rows on resume), acione o agente nativo default do Codex to extract its Figma details and return the structured screen block. For multi-screen phases, acione os agentes nativos default necessários em paralelo, em uma única mensagem. Each agent has its own context window, so the raw output of `get_design_context` + `get_screenshot` never enters the parent's context — the parent only sees the agent's structured return, a markdown block ready to paste into the inventory file.
 
-### Sub-agent contract
+### custom agent contract
 
-The parent is the only entity that talks to the user, reads files, writes files, and updates the progress file. Sub-agents are pure extractors — they receive a self-contained prompt, call Figma MCP, classify, and return.
+The parent is the only entity that talks to the user, reads files, writes files, and updates the progress file. custom agents are pure extractors — they receive a self-contained prompt, call Figma MCP, classify, and return.
 
-**What the parent passes to each sub-agent:**
+**What the parent passes to each custom agent:**
 
 1. **The Figma target:** `fileKey`, `nodeId` (in MCP form), and the full URL.
-2. **The phase capabilities, quoted verbatim** from the relevant `### Fase NN — …` section of `docs/project-plan.md`. Sub-agents do NOT read project-plan.md themselves — the parent reads it once (during Figma inputs Step 1 on a fresh run, or during preflight on a resume) and passes the relevant slice to every sub-agent it dispatches.
-3. **A pointer to the classification rules:** the sub-agent is instructed to read the sections "How to classify components", "How to derive verbs of intent", and "Output structure" from `.claude/skills/screen-inventory/SKILL.md`. These rules are too long to restate in every prompt and change rarely, so pointing to them keeps the prompt short; only the short extraction-time rules are still restated inline in the template below.
-4. **Already-classified components the sub-agent should reuse**, aggregated by the parent from two sources: (a) screens already appended to the current inventory file — only populated when a new parent resumes a partially-completed run from an existing progress file; (b) components found unchanged in prior-phase inventories under `docs/inventories/` — populated when the parent identified cross-phase reuse candidates while reading that directory in the Context step. Format: `ComponentName → Type, In DS?: ✓/✗[, reuse path][, source: current | phase-NN]`. When building this list, read the corresponding row in the Component inventory table of the existing inventory and extract: Type, In DS?, Reuse?, and any "see screen:" Notes. Do not omit `In DS?` — it is the most critical field for cross-screen consistency. If In DS? is `✗`, keep it `✗` even if Reuse? has a path value (the path is planned, not yet implemented) — **except** when the Cross-phase promotion rule fires (see Context step 4: a form-2 inherited entry whose path is now present in the step-6 filesystem snapshot is overridden to `In DS?: ✓` with the `(new)` suffix stripped).
+2. **The phase capabilities, quoted verbatim** from the relevant `### Fase NN — …` section of `docs/project-plan.md`. custom agents do NOT read project-plan.md themselves — the parent reads it once (during Figma inputs Step 1 on a fresh run, or during preflight on a resume) and passes the relevant slice to every custom agent it dispatches.
+3. **A pointer to the classification rules:** the custom agent is instructed to read the sections "How to classify components", "How to derive verbs of intent", and "Output structure" from `.agents/skills/screen-inventory/SKILL.md`. These rules are too long to restate in every prompt and change rarely, so pointing to them keeps the prompt short; only the short extraction-time rules are still restated inline in the template below.
+4. **Already-classified components the custom agent should reuse**, aggregated by the parent from two sources: (a) screens already appended to the current inventory file — only populated when a new parent resumes a partially-completed run from an existing progress file; (b) components found unchanged in prior-phase inventories under `docs/inventories/` — populated when the parent identified cross-phase reuse candidates while reading that directory in the Context step. Format: `ComponentName → Type, In DS?: ✓/✗[, reuse path][, source: current | phase-NN]`. When building this list, read the corresponding row in the Component inventory table of the existing inventory and extract: Type, In DS?, Reuse?, and any "see screen:" Notes. Do not omit `In DS?` — it is the most critical field for cross-screen consistency. If In DS? is `✗`, keep it `✗` even if Reuse? has a path value (the path is planned, not yet implemented) — **except** when the Cross-phase promotion rule fires (see Context step 4: a form-2 inherited entry whose path is now present in the step-6 filesystem snapshot is overridden to `In DS?: ✓` with the `(new)` suffix stripped).
 5. **The return contract** (see below).
 
-**What the sub-agent returns:**
+**What the custom agent returns:**
 
-A markdown block matching the Output structure template: `## Screen: …`, the `### Component inventory` table, the `### Verbs of intent` table, and `### Observations` if any. Ready for the parent to paste into the inventory document. For any component or verb the sub-agent cannot resolve, the corresponding row is filled with `[DECISION: option A | option B — context]` as the classification or verb value (including enough context — component name, node id, missing evidence — for the parent to present it to the user as a standalone question). Output is always complete; ambiguity is expressed **inline** in the affected row, never by withholding the block or returning a separate marker list.
+A markdown block matching the Output structure template: `## Screen: …`, the `### Component inventory` table, the `### Verbs of intent` table, and `### Observations` if any. Ready for the parent to paste into the inventory document. For any component or verb the custom agent cannot resolve, the corresponding row is filled with `[DECISION: option A | option B — context]` as the classification or verb value (including enough context — component name, node id, missing evidence — for the parent to present it to the user as a standalone question). Output is always complete; ambiguity is expressed **inline** in the affected row, never by withholding the block or returning a separate marker list.
 
-**What sub-agents MUST NOT do:**
+**What custom agents MUST NOT do:**
 
-- Write to any file (inventory, progress, or otherwise).
-- Ask the user anything — sub-agents are non-interactive.
+- write to any file (inventory, progress, or otherwise).
+- Ask the user anything — custom agents are non-interactive.
 - Invent components not present in the Figma output.
 - Define API contracts, endpoint shapes, or HTTP details. Verbs only.
 - Silently fill in components visible in the screenshot but absent from `get_design_context` — these MUST be flagged in the Observations subsection instead.
 
-### Sub-agent prompt template
+### custom agent prompt template
 
-Use this as the prompt body when spawning each sub-agent (fill in the bracketed fields):
+Use this as the prompt body when spawning each custom agent (fill in the bracketed fields):
 
 ```
 You are inventorying a single Figma screen for the screen-inventory skill.
@@ -292,7 +291,7 @@ Figma nodeId: [nodeId in MCP form, e.g. 1234:5]
 URL: [full URL]
 
 Your task:
-1. Read .claude/skills/screen-inventory/SKILL.md, sections "How to classify components", "How to derive verbs of intent", and "Output structure" (for the exact screen section format to emit). These are the rules you must follow.
+1. read .agents/skills/screen-inventory/SKILL.md, sections "How to classify components", "How to derive verbs of intent", and "Output structure" (for the exact screen section format to emit). These are the rules you must follow.
 2. Call mcp__plugin_figma_figma__get_design_context with the fileKey and nodeId above.
 3. Call mcp__plugin_figma_figma__get_screenshot with the same.
 4. List every component in the tree. Classify each as Presentational, Local-interactive, or Server-connected, using evidence from BOTH the Figma output AND the phase capabilities listed below.
@@ -308,7 +307,7 @@ Already-classified components to reuse rather than re-deriving (aggregated by th
 - ...
 (or the literal string "none")
 
-Filesystem-existing DS paths (canonical `In DS?` source — built by the parent in `## Context` step 6 via `Glob <frontend-subproject>/components/**/*.{tsx,ts}`; this set is the ground truth for whether a path actually exists in-repo, NOT Figma's Code Connect map):
+Filesystem-existing DS paths (canonical `In DS?` source — built by the parent in `## Context` step 6 via `list files matching <frontend-subproject>/components/**/*.{tsx,ts}`; this set is the ground truth for whether a path actually exists in-repo, NOT Figma's Code Connect map):
 - [path]
 - [path]
 - ...
@@ -336,13 +335,13 @@ Rules:
 - Components visible only in the screenshot but absent from get_design_context MUST be flagged in the Observations subsection, not silently filled in.
 ```
 
-### Parent processing after sub-agents return
+### Parent processing after custom agents return
 
-Once all sub-agents have returned in the same turn, process them in this order. Each step that mutates state updates the progress file before moving on — a session interruption should lose at most the work of one in-flight sub-agent.
+Once all custom agents have returned in the same turn, process them in this order. Each step that mutates state updates the progress file before moving on — a session interruption should lose at most the work of one in-flight custom agent.
 
-1. **Append every returned block to the inventory.** Insert each one directly before the `## Reconciliation summary` heading (created in Figma inputs Step 4) using `Edit`, and mark that screen `completed` in the progress file.
-2. **Collect inline `[DECISION: ...]` markers and batch one user round.** Scan the appended tables for rows whose value is a `[DECISION: ...]` marker and present them together — via `AskUserQuestion` if the total is ≤4, otherwise as a numbered list in a regular message. Write pending markers to the progress file's "Decisions log" block *before* asking, so a session interruption does not lose them.
-3. **Apply resolutions by editing the specific rows.** For each user answer, `Edit` the affected table row in place — no re-dispatch, no re-calling Figma MCP. Update the progress file's Decisions log block to mark the resolution.
+1. **Append every returned block to the inventory.** Insert each one directly before the `## Reconciliation summary` heading (created in Figma inputs Step 4) using edit, and mark that screen `completed` in the progress file.
+2. **Collect inline `[DECISION: ...]` markers and batch one user round.** Scan the appended tables for rows whose value is a `[DECISION: ...]` marker and present them together — via `pergunte ao usuário e espere a resposta` if the total is ≤4, otherwise as a numbered list in a regular message. write pending markers to the progress file's "Decisions log" block *before* asking, so a session interruption does not lose them.
+3. **Apply resolutions by editing the specific rows.** For each user answer, edit the affected table row in place — no re-dispatch, no re-calling Figma MCP. Update the progress file's Decisions log block to mark the resolution.
 4. **Consolidate duplicates across screens.** Scan the concatenated inventory for components that appear in multiple screens with identical classifications (e.g., `PageHeader`, `Footer`, `Toast`). Leave the first occurrence intact and replace later occurrences with a `see screen: <name>` reference in the Notes column — keeps the inventory compact and prevents re-classification drift.
 
 ### Final sections: Reconciliation summary and Open questions
@@ -351,7 +350,7 @@ Once consolidation is done, the inventory file has all its screen sections but t
 
 1. **Run the cross-screen Validation section below.** It checks uncovered capabilities, missing Figma inputs, and residual decision dependencies. If any issue is raised, stop and resolve with the user before continuing — the Reconciliation summary cannot be trusted without it.
 2. **Build the Reconciliation summary.** Walk the Verbs of intent tables across all screen sections in the inventory file. For every capability in the phase's project-plan.md section, produce one row: the capability quote, the components that cover it (aggregated across screens), and the screens where they appear. Validation has already confirmed every capability has coverage, so every row is populated.
-3. **Build the Open questions section.** Collect, in order: residual decision dependencies from each screen's Observations subsection, any `[DECISION: ...]` markers still pending in the progress file's Decisions log block, and anything the parent surfaced during consolidation or validation that needs pipeline-level resolution (ingested by `plan-validate` as OQ-N). If there are none, omit the section entirely (remove the empty heading from the inventory file). **In extension runs**, the old Open questions section may contain narrative prose (e.g., "apenas Tela X e Tela Y" screen counts, or capabilities described as fully out-of-scope that are now partially covered) that contradicts the new state. Update that prose in place with `Edit` **before** replacing the bullet list from scratch.
+3. **Build the Open questions section.** Collect, in order: residual decision dependencies from each screen's Observations subsection, any `[DECISION: ...]` markers still pending in the progress file's Decisions log block, and anything the parent surfaced during consolidation or validation that needs pipeline-level resolution (ingested by `plan-validate` as OQ-N). If there are none, omit the section entirely (remove the empty heading from the inventory file). **In extension runs**, the old Open questions section may contain narrative prose (e.g., "apenas Tela X e Tela Y" screen counts, or capabilities described as fully out-of-scope that are now partially covered) that contradicts the new state. Update that prose in place with edit **before** replacing the bullet list from scratch.
 4. **Flip statuses.** Set the inventory file's `Status` from `Pending` to `Validated` and the progress file's `Status` from `in_progress` to `completed`.
 
 ## How to classify components
@@ -381,7 +380,7 @@ Every component in each screen falls into exactly one of three categories. Class
 
 ### When classification is ambiguous
 
-Do not guess — the sub-agent fills the Type column with an inline `[DECISION: ...]` marker (see Sub-agent contract). One exception worth settling in advance: a form that combines local validation and server submission always classifies as **Server-connected**; the backend interaction dominates.
+Do not guess — the custom agent fills the Type column with an inline `[DECISION: ...]` marker (see custom agent contract). One exception worth settling in advance: a form that combines local validation and server submission always classifies as **Server-connected**; the backend interaction dominates.
 
 ## How to derive verbs of intent
 
@@ -391,7 +390,7 @@ For every server-connected component, write one or more **verbs**. A verb is a s
 
 **Bad:** "POST /videos com multipart/form-data" (API contract — `/plan-build`'s job in the final artifact), "Fetchar dados" (too vague — dados de quê, para quê?).
 
-Each verb must map to exactly one capability in `docs/project-plan.md` (phase mode) or exactly one scope implication from the task's `## Scope` prose (task mode). Write the capability/scope's verbatim text (or a short quote) next to the verb. If no capability matches, fill the Capability column of that row with a `[DECISION: ...]` marker so the parent picks it up during the user-round batching step. Never guess.
+Each verb must map to exactly one capability in `docs/project-plan.md` (phase mode) or exactly one scope implication from the task's `## Scope` prose (task mode). write the capability/scope's verbatim text (or a short quote) next to the verb. If no capability matches, fill the Capability column of that row with a `[DECISION: ...]` marker so the parent picks it up during the user-round batching step. Never guess.
 
 In task mode, the **Capability (project-plan.md)** column header is renamed to **Scope match** (or similar neutral label), and its value is a short prose phrase derived from the task's `## Scope`, not a verbatim bullet quote. The bijection check (every verb has a scope match; every scope implication has a verb covering it) still applies — `plan-validate` enforces it via the UIG-N check.
 
@@ -399,7 +398,7 @@ A single component can have multiple verbs (e.g., a list item with both "exibir 
 
 ## Validation — cross-screen, run before Final sections
 
-Per-screen validation (component classification ambiguity, verb without matching capability for a specific component) is handled inside each sub-agent by emitting inline `[DECISION: ...]` markers in the affected rows, and resolved during Parent processing steps 2–3 (batch user round, then edit the affected rows in place). This section covers the complementary **cross-screen** checks the parent runs once every screen has been appended and consolidation is done, but before building the Reconciliation summary and Open questions:
+Per-screen validation (component classification ambiguity, verb without matching capability for a specific component) is handled inside each custom agent by emitting inline `[DECISION: ...]` markers in the affected rows, and resolved during Parent processing steps 2–3 (batch user round, then edit the affected rows in place). This section covers the complementary **cross-screen** checks the parent runs once every screen has been appended and consolidation is done, but before building the Reconciliation summary and Open questions:
 
 **Capabilities without coverage:**
 
@@ -417,7 +416,7 @@ Per-screen validation (component classification ambiguity, verb without matching
 **Staleness of Observations (extension runs only):**
 
 - Re-read all Observations from previously-completed screens.
-- For any sentence that mentions "fora do escopo", "pendente", "não inventariada", or references a specific screen by name — check whether the newly added screen changes that state. If so, `Edit` the Observation to reflect the new context.
+- For any sentence that mentions "fora do escopo", "pendente", "não inventariada", or references a specific screen by name — check whether the newly added screen changes that state. If so, edit the Observation to reflect the new context.
 - Patterns to detect: "fluxo X está fora do escopo desta fase", "rota de destino existirá como stub", "nenhuma das N telas foi inventariada", "[link] aponta para rota ainda inexistente".
 
 If any issues are found, stop and present them grouped by type, each with concrete references (capability quote, screen name, component name, node id). Wait for the user to resolve them — typically by adding a missing screen via a targeted re-run of the Figma inputs flow, updating `docs/project-plan.md`, or filling in `docs/decisions/`. Once resolved, re-run this validation and proceed to the Final sections step.
@@ -501,7 +500,7 @@ Examples:
 - `docs/inventories/screen-inventory-phase-03-my-videos.md`
 - `docs/tasks/task-refactor-video-card/inventory.md`
 
-After the user reviews the draft and resolves any open markers, set `Status: Validated` in the header. This document is then consumed by `plan-context` (via the `inventory-digest-reader` subagent) as an additional input alongside `docs/decisions/`, and contributes to the `## UI Inventory` digest in `context.md`. `plan-build` later reads the inventory file with bounded per-screen reads when emitting `UI Contracts` and `UI ↔ API Traceability Matrix` in the final artifact.
+After the user reviews the draft and resolves any open markers, set `Status: Validated` in the header. This document is then consumed by `plan-context` (via the `inventory-digest-reader` custom agent) as an additional input alongside `docs/decisions/`, and contributes to the `## UI Inventory` digest in `context.md`. `plan-build` later reads the inventory file with bounded per-screen reads when emitting `UI Contracts` and `UI ↔ API Traceability Matrix` in the final artifact.
 
 ## Hard rules (task mode specific)
 

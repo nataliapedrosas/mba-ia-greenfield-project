@@ -27,7 +27,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 | 4.3 | New frontmatter field `depends_on_slices: [<sibling-slug>, ...]` declares cross-slice DAG. Gate: sibling must have all TDs `decided` OR plan-build artifact on disk. | Q4 |
 | 5.1 | One inventory per UI-bearing slice; `covers_capabilities` drives UI-scope detection. | Q5 |
 | 6.3 | Cross-slice coverage gate: advisory in `plan-validate` of every slice; hard-error in `plan-build` of the last slice (detected via "all other siblings have built artifacts"). | Q6 |
-| 7.2.b | `/research` accepts slug or prose → kebab literal + `AskUserQuestion` confirm. | Q7 |
+| 7.2.b | `/research` accepts slug or prose → kebab literal + `pergunte ao usuário e espere a resposta` confirm. | Q7 |
 | 8.1 | `project-plan.md` stays neutral; slicing discovery via frontmatter glob. | Q8 |
 | 9.1 | `library-refs.md` strictly per-slice dir; cross-slice visibility only via `depends_on_slices`; ad-hoc multi-NN byte-copies to ALL slice dirs of each listed NN. | Q9 |
 
@@ -48,7 +48,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 
 1. Rewrite **Mode detection** section. New rules:
    - **Integer arg `NN`** → phase mode shortcut. Resolves to the single phase-scope doc for `NN` if exactly one exists; aborts with list of slices if ≥2 exist; aborts with `"Run /research phase NN first"` if 0 exist.
-   - **String arg `{slug}`** → unified slug lookup. Glob `docs/decisions/technical-decisions-{slug}.md`:
+   - **String arg `{slug}`** → unified slug lookup. list files matching `docs/decisions/technical-decisions-{slug}.md`:
      - If exists with `scope_type: phase` → phase mode (slice); `NN` extracted from `related_phases[0]`.
      - If exists with `scope_type: ad-hoc` AND `docs/tasks/task-{slug}/` exists → task mode.
      - If doc does not exist → task mode bootstrap.
@@ -76,7 +76,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
    - `| Missing Capability (cross-slice) | MC-cross-N | Phase capability not covered by any slice's covers_capabilities. Phase mode only, fires only when ≥2 phase-scope docs per NN. Advisory in plan-validate (does not flip status to dirty); hard-error in plan-build on last slice. |`
    - `| Capability Consistency | CC-N | A covers_capabilities entry does not match any bullet in project-plan.md verbatim. Phase mode only (slicing). Hard-error — flips status to dirty. Surfaced early (before cross-slice advisory) to catch typos and stale bullets. |`
 
-**Expected file:** `.claude/skills/plan-pipeline/SKILL.md`
+**Expected file:** `.agents/skills/plan-pipeline/SKILL.md`
 
 **Tests:** n/a (documentation). Validation: grep for residual phrases `"exactly one match"`, `"research/SKILL.md enforces 1:1 cardinality"`, and `"Multiple phase-scope decisions docs"` (abort message); should appear zero times after edit.
 
@@ -106,10 +106,10 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
    - Rationale: prevents TDs from "leaking" into the wrong slice. A TD whose capability belongs to auth-backend's ownership cannot be accepted in `/research auth-frontend`.
 
 5. Update the slug-collision handling (line 336) with **discriminated paths**:
-   - **Collision with a phase-scope doc of the same NN** (slicing case) → `AskUserQuestion` with two options: (a) edit existing slice; (b) create new slice (user provides distinct slug).
+   - **Collision with a phase-scope doc of the same NN** (slicing case) → `pergunte ao usuário e espere a resposta` with two options: (a) edit existing slice; (b) create new slice (user provides distinct slug).
    - **Collision with any other doc** (ad-hoc, or phase-scope of a different NN) → keep the current auto-suffix behavior unchanged. Preserves UX for non-slicing users.
 
-**Expected file:** `.claude/skills/research/SKILL.md`
+**Expected file:** `.agents/skills/research/SKILL.md`
 
 **Tests:** n/a.
 
@@ -126,14 +126,14 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
    - Phase mode: `scope_prose` = join of bullets from `covers_capabilities` of the slice if present, else the full bullets of the phase from `project-plan.md` (monolithic fallback).
    - **Bounded-read topology changes:** Step 0 now performs up to 2 bounded reads in phase mode — (a) frontmatter of the slice's phase-scope decisions doc (to check for `covers_capabilities`); (b) `project-plan.md` phase bullets (always, for neighbors/deliverables/out-of-scope and as fallback for scope_prose if `covers_capabilities` omitted). Both are bounded, so main-thread context impact is negligible.
    - Monolithic (no `covers_capabilities` frontmatter field) → falls back to project-plan.md bullets — behavior identical to today.
-   - plan-reader still runs for neighbors/deliverables/affected-subprojects extraction (subagent dispatch unchanged).
+   - plan-reader still runs for neighbors/deliverables/affected-subprojects extraction (custom agent dispatch unchanged).
 3. In **Step 0.5 (UI scope detection)**:
    - Phase mode: UI signal = any bullet in `covers_capabilities` (or phase bullets, fallback) matches UI phrasing (`Tela`, `Página`, `Área`, `Login`, `UI`) OR explicit frontmatter `ui_scope: true` (future extension point; ignore if absent).
-4. In **Step 1 (dispatch subagents)**, add `phases-reader` expanded scope: subagent now accepts `depends_on_slices` and resolves sibling slice context.md + library-refs.md as inheritance source.
+4. In **Step 1 (dispatch custom agents)**, add `phases-reader` expanded scope: custom agent now accepts `depends_on_slices` and resolves sibling slice context.md + library-refs.md as inheritance source.
 5. Update `sources_mtime` recording (Step 6) to include sibling slice `library-refs.md` for every entry in `depends_on_slices`.
 6. Remove the "Multiple phase-scope decisions docs" abort error text from Step 3.
 
-**Expected file:** `.claude/skills/plan-context/SKILL.md`
+**Expected file:** `.agents/skills/plan-context/SKILL.md`
 
 **Tests:** Run `/plan-context auth-frontend` on this repo after all SIs complete; expect `context.md` written under `docs/phases/phase-02-auth-frontend/` inheriting from `auth-backend`.
 
@@ -152,7 +152,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
    - **Location in plan-validate/SKILL.md:** prepend to the new Section 6 (created by step 2 below) as a pre-check sub-step that runs BEFORE MC-cross-N aggregation. Rationale: both checks belong to the same "cross-slice coverage" concern — keeping them in one section avoids a Section 7 that readers would confuse with the existing Section 5. If only CC-N fires (no uncovered capabilities after typos fixed), Section 6's advisory aggregation runs on the next `/plan-validate` invocation.
 
 2. Add a new **Section 6 — Cross-slice coverage advisory** (after current Section 5):
-   - Glob sibling phase-scope docs for `NN` (same filter as slug discovery, minus current slug).
+   - list sibling phase-scope docs for `NN` (same filter as slug discovery, minus current slug).
    - Aggregate `covers_capabilities` from self + siblings.
    - Compare to `project-plan.md` phase capabilities.
    - For each uncovered capability, emit `MC-cross-N` as **advisory** (does not flip `status` from `clean` to `dirty`; lives in a new `advisories:` frontmatter array).
@@ -163,7 +163,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 
 7. **Update IC-N message (line 116)** to expose slicing-aware resolution paths. Current says `"(b) add capability to current scope (edit project-plan.md for phase mode...)"`. Replace phase-mode alternatives with 3 choices when the slice has `covers_capabilities` populated: `"(a) update inventory to remove stale verb via /screen-inventory extension run; (b) claim the capability in this slice's covers_capabilities frontmatter (if the bullet already exists in project-plan.md but another slice owns it — transfer ownership); (c) add new capability to project-plan.md + include in this slice's covers_capabilities."`. For monolithic phases (no `covers_capabilities`), keep the current 2-choice message — the "transfer ownership" branch is slicing-specific.
 
-**Expected file:** `.claude/skills/plan-validate/SKILL.md`
+**Expected file:** `.agents/skills/plan-validate/SKILL.md`
 
 ---
 
@@ -174,7 +174,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 **Technical actions:**
 
 1. Add a new **Gate 9.5 — Last-slice coverage gate**:
-   - Glob sibling phase-scope docs for `NN`.
+   - list sibling phase-scope docs for `NN`.
    - Check each has a built artifact at `docs/phases/phase-NN-{sibling}/phase-NN-{sibling}.md`.
    - If this slice is the last without an artifact → aggregate `covers_capabilities` from all siblings + self, compare to `project-plan.md`.
    - If any capability uncovered → hard abort: `"Phase NN has uncovered capabilities: <list>. Update covers_capabilities in at least one sibling's phase-scope doc, or add new slices via /research, before building the last slice."`
@@ -183,7 +183,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 3. Mode detection slug-primary.
 4. **Update Gate 2 abort message (plan-build/SKILL.md:28)** for integer-arg resolution. Current: `"abort on 0 or ≥2"`. New: `"On 0 → 'Run /research phase NN first'. On ≥2 → 'Phase NN has multiple slices: <list>. Pass an explicit slice slug.'"`. Aligns with SI-01 shared rule.
 
-**Expected file:** `.claude/skills/plan-build/SKILL.md`
+**Expected file:** `.agents/skills/plan-build/SKILL.md`
 
 ---
 
@@ -196,14 +196,14 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 1. Rewrite **Cross-scope propagation for ad-hoc libs** (line 215). The current language `phase-MM-{slug_M}/library-refs.md` implies point-resolution of a unique slug per `MM` (1:1 baggage). Replace with explicit glob — monolithic cases resolve to a single match, identical to current behavior:
    ```
    For each `MM` in the ad-hoc's `related_phases`:
-     Glob docs/phases/phase-MM-*/library-refs.md (expect ≥0 matches — zero matches = skip silently, ≥1 = byte-copy to each)
+     list docs/phases/phase-MM-*/library-refs.md (expect ≥0 matches — zero matches = skip silently, ≥1 = byte-copy to each)
      byte-copy the current target's library-refs.md to each match.
    ```
    This is a mechanical refactor from point-resolution to glob-resolution; behavior for monolithic phases (1 slice) is byte-identical.
 2. Update **`sources_mtime` invariant** (line 255) to note that, when `depends_on_slices` is non-empty on a slice, the slice's `context.md` and `library-refs.md` both record sibling `library-refs.md` mtimes.
 3. Mode detection slug-primary.
 
-**Expected file:** `.claude/skills/plan-resolve/SKILL.md`
+**Expected file:** `.agents/skills/plan-resolve/SKILL.md`
 
 ---
 
@@ -220,7 +220,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 
 **Risk: minimal.** The existing fallback is the slicing path.
 
-**Expected file:** `.claude/skills/implement/SKILL.md`
+**Expected file:** `.agents/skills/implement/SKILL.md`
 
 ---
 
@@ -235,13 +235,13 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
 3. Inventory file name: `docs/inventories/screen-inventory-phase-NN-{slice-slug}.md` — already correct (the `{slug}` is slice slug post-change).
 4. Abort-fast: if slice has no UI signal in `covers_capabilities`, refuse to run (`"Slice {slug} declares no UI capabilities — use /screen-inventory on a UI-bearing slice or add UI bullets to covers_capabilities"`).
 
-**Expected file:** `.claude/skills/screen-inventory/SKILL.md`
+**Expected file:** `.agents/skills/screen-inventory/SKILL.md`
 
 ---
 
-### SI-09. Update subagents — slug as input, phases-reader cross-slice expansion
+### SI-09. Update custom agents — slug as input, phases-reader cross-slice expansion
 
-**Rationale:** subagents are the ground-truth implementation of skill behavior. Contract updates above mean nothing if agents still operate on NN.
+**Rationale:** custom agents are the ground-truth implementation of skill behavior. Contract updates above mean nothing if agents still operate on NN.
 
 **Technical actions (one per agent, parallel-independent):**
 
@@ -255,7 +255,7 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
      - **Aggregate TDs:** emit all TDs from all slices. Refs are already `{slice-slug}/TD-NN` so no collision.
      - **Deferred Capabilities:** union across slices' `## Non-UI / Deferred Capabilities`.
    - **Task-mode "latest completed phase" redefinition.** Currently: "latest phase whose progress.md reports Status: completed". With slicing, a phase NN is **completed iff EVERY phase-NN-*/progress.md reports `Status: completed`**. Monolithic (1 slice) is a particular case. Rewrite step 1 of mode=task:
-     - Glob `docs/phases/phase-*/progress.md`.
+     - list files matching `docs/phases/phase-*/progress.md`.
      - Group by NN (extracted from folder name).
      - For each NN, check that all progress.md files in the group report `Status: completed`; otherwise the NN is NOT completed.
      - Sort qualifying NNs descending; take the first.
@@ -273,21 +273,21 @@ The goal is to relax the 1:1 rule and allow **N phase-scope docs per `NN`**, eac
    - Same keep-filter rewrite as decisions-reader.
 
 4. `decisions-correlator`:
-   - **Accept `slug` as identifier** in phase mode (was: `NN` integer). Derive `NN` via `Read` of the slice's own decisions-doc frontmatter → `related_phases[0]`.
+   - **Accept `slug` as identifier** in phase mode (was: `NN` integer). Derive `NN` via read of the slice's own decisions-doc frontmatter → `related_phases[0]`.
    - Pool filter (`ad-hoc AND related_phases: []` in phase mode; "all except task's own" in task mode) is unchanged.
    - Output label: `## Correlated for Phase NN / slice {slug}` (was: `## Correlated for Phase NN`).
    - **This IS a file edit** — include `decisions-correlator.md` in SI-09 Expected files list.
 5. `inventory-digest-reader`:
    - **Phase mode:** accept `slug` (primary); lookup `docs/inventories/screen-inventory-phase-NN-{slug}.md` exactly (no wildcard). If file absent → placeholder `_No screen inventory — UI↔API sync deferred._`.
    - **Task mode step 7 (inherited UI components) aggregation:** the existing step expects exactly one inventory for the latest completed phase. With slicing, a completed NN has ≥1 UI-bearing slices — potentially multiple inventories. Rewrite:
-     - Glob `docs/inventories/screen-inventory-phase-MM-*.md` for the latest completed NN=MM (per phases-reader's redefined completion rule).
+     - list files matching `docs/inventories/screen-inventory-phase-MM-*.md` for the latest completed NN=MM (per phases-reader's redefined completion rule).
      - Iterate ALL matches (0..N). For each, bounded-scan Component inventory rows where `Reuse?` has a real path.
      - Collect `(component_name, reuse_path, source_slice_slug)` tuples across all slice inventories.
      - Dedupe by component_name (first match wins; earlier slice wins ties).
      - Filter by `component_name ∉ task_covered_components`.
      - Emit `### Inherited UI Components` with source tagging `from slice {slug}` instead of `from phase-NN`.
 
-**Expected files:** `.claude/agents/phases-reader.md`, `.claude/agents/decisions-reader.md`, `.claude/agents/decisions-detail-reader.md`, `.claude/agents/decisions-correlator.md`, `.claude/agents/inventory-digest-reader.md` (5 agents; plan-reader is the only one unchanged).
+**Expected files:** `.codex/agents/phases-reader.toml`, `.codex/agents/decisions-reader.toml`, `.codex/agents/decisions-detail-reader.toml`, `.codex/agents/decisions-correlator.toml`, `.codex/agents/inventory-digest-reader.toml` (5 agents; plan-reader is the only one unchanged).
 
 ---
 
@@ -368,7 +368,7 @@ SI-01 (plan-pipeline — shared contract) ─┬─► SI-02 (research)
                                          ├─► SI-07 (implement)
                                          └─► SI-08 (screen-inventory)
 
-SI-02..08 ────► SI-09 (subagents update — parallel-independent between agents; SI-02 feeds frontmatter schema agents must read)
+SI-02..08 ────► SI-09 (custom agents update — parallel-independent between agents; SI-02 feeds frontmatter schema agents must read)
 
 SI-09 ────► SI-10 (repo migration — data-only, needs pipeline to accept new fields)
 
@@ -381,8 +381,8 @@ SIs 02 through 08 are parallel-independent after SI-01 lands. SIs 09 agent edits
 
 ## Deliverables
 
-- 8 updated `SKILL.md` files under `.claude/skills/`.
-- 5 updated agent definitions under `.claude/agents/` (phases-reader, decisions-reader, decisions-detail-reader, decisions-correlator, inventory-digest-reader; plan-reader unchanged).
+- 8 updated `SKILL.md` files under `.agents/skills/`.
+- 5 updated agent definitions under `.codex/agents/` (phases-reader, decisions-reader, decisions-detail-reader, decisions-correlator, inventory-digest-reader; plan-reader unchanged).
 - 2 decisions docs annotated with `covers_capabilities` + `depends_on_slices` (user-confirmed split).
 - 1 end-to-end smoke test run producing `docs/phases/phase-02-auth-frontend/{context,validation,phase-02-auth-frontend}.md`.
 - This plan doc remains in-repo as a decision record.

@@ -14,7 +14,7 @@ description: >
 
 This guide helps you decide **what to test**, at **which layer**, and **how to set up tests** for each type of artifact in `next-frontend`. When working on a specific artifact type (page, client component, route handler, hook, utility, …), read the corresponding file in `artifacts/` for the complete recipe. Supporting references (MSW boundary, mock health, file conventions, gotchas) are in `references/`.
 
-The contract is fixed by `next-frontend/CLAUDE.md` § "Testing" and the four `.claude/rules/next-frontend-*.md` rule files:
+The contract is fixed by `next-frontend/AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)` § "Testing" and the four `.claude/rules/next-frontend-*.md` rule files:
 
 - **Vitest 4** runs unit + integration tests (`*.test.ts(x)`, `*.integration.test.ts(x)`). Default `environment: "node"`; tests that render JSX opt into jsdom **per-file** with the `// @vitest-environment jsdom` docblock.
 - **Playwright** runs end-to-end tests (`*.e2e-spec.ts` under `tests/`) — see §6 and `references/gotchas.md` for the containerized architecture.
@@ -72,7 +72,7 @@ When implementing a feature, walk this checklist. For each artifact created or m
 | **Route handler** (`app/api/**/route.ts`) — proxy or with branching | `*.integration.test.ts` with MSW (+ `*.test.ts` for extracted pure logic) | `artifacts/route-handlers.md` |
 | **Server action / middleware / error-loading-not-found / metadata** | See guide — depends on type | `artifacts/future-types.md` |
 
-**How to use:** after implementing, walk every row. If a row doesn't apply (you didn't create that artifact type), skip it. Before declaring done, run the gates in `references/file-conventions.md` (Vitest suite, Playwright suite once installed, `tsc --noEmit`, `lint`) — see global `CLAUDE.md` → "Definition of Done (Technical)".
+**How to use:** after implementing, walk every row. If a row doesn't apply (you didn't create that artifact type), skip it. Before declaring done, run the gates in `references/file-conventions.md` (Vitest suite, Playwright suite once installed, `tsc --noEmit`, `lint`) — see global `AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)` → "Definition of Done (Technical)".
 
 ## 4. Artifact Type Testing Guide
 
@@ -110,7 +110,7 @@ When creating or modifying an artifact, read the corresponding guide for the com
 
 ## 6. E2E Terminology Note
 
-This guide uses **E2E** to mean *full browser flow via Playwright* — a real browser driving the running Next.js app (navigation, forms, assertions on rendered DOM). Architecture (per `next-frontend/CLAUDE.md`): real browser → containerized real Next.js (RSC, layouts, real `/api/**` Route Handlers server-side) → **upstream NestJS faked at the server** by the `mocks/` MSW that `instrumentation.ts` boots when `MSW_ENABLED=true`. This is stricter than the "HTTP integration" sense in the universal fundamentals: this project has **no supertest-style HTTP layer** for the Next app — route handlers are tested *as functions* in the `*.integration.test.ts` lane, not over HTTP. When external sources say "Next.js E2E", expect this Playwright meaning.
+This guide uses **E2E** to mean *full browser flow via Playwright* — a real browser driving the running Next.js app (navigation, forms, assertions on rendered DOM). Architecture (per `next-frontend/AGENTS.md (e o CLAUDE.md correspondente, mantendo os dois com o mesmo conteúdo)`): real browser → containerized real Next.js (RSC, layouts, real `/api/**` Route Handlers server-side) → **upstream NestJS faked at the server** by the `mocks/` MSW that `instrumentation.ts` boots when `MSW_ENABLED=true`. This is stricter than the "HTTP integration" sense in the universal fundamentals: this project has **no supertest-style HTTP layer** for the Next app — route handlers are tested *as functions* in the `*.integration.test.ts` lane, not over HTTP. When external sources say "Next.js E2E", expect this Playwright meaning.
 
 ## 7. References
 
@@ -126,12 +126,12 @@ This guide uses **E2E** to mean *full browser flow via Playwright* — a real br
 This guide is a multi-file skill:
 
 - **`SKILL.md`** (this file) — always loaded. Core rules, quick reference, anti-patterns.
-- **`artifacts/`** — one file per artifact type. Read the relevant file when creating or modifying that type.
-- **`references/`** — supporting content. Read for MSW boundary details, mock-boundary rules, naming conventions, or pitfall reminders.
+- **`artifacts/`** — one file per artifact type. read the relevant file when creating or modifying that type.
+- **`references/`** — supporting content. read for MSW boundary details, mock-boundary rules, naming conventions, or pitfall reminders.
 
 When working on a feature:
 
 1. Use §3 (Feature Implementation Checklist) to identify which artifacts need tests.
-2. Read the corresponding `artifacts/*.md` for each — that file carries the setup template to copy.
+2. read the corresponding `artifacts/*.md` for each — that file carries the setup template to copy.
 3. Consult `references/` for cross-cutting topics (MSW, mocking, naming, gotchas).
 4. Before declaring done: run the full Vitest suite, the Playwright suite (once installed), `npx tsc --noEmit`, and `npm run lint` inside the container (`references/file-conventions.md`).

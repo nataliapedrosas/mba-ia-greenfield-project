@@ -1,12 +1,11 @@
 ---
 name: plan-test-specs
 description: "Stage 5 of the plan pipeline (post-build). Generates and syncs <subproject>/specs/<scenario>.plan.md files from phase/task plans, in Microsoft spec-driven format. Specs are later consumed by /implement Step 3a — frontend path loads the playwright-cli Skill for Playwright pattern reference and LLM-authors the E2E test file; backend path LLM-authors its E2E test file (file path/suffix per the per-subproject testing-guide skill; what-to-test and best practices per artifact come from that same skill, already loaded at /implement Step 2). Use after /plan-build completes. Triggers: 'plan-test-specs NN', 'plan-test-specs <slug>', 'gerar test specs da fase X'."
-disable-model-invocation: true
 ---
 
 # Plan Pipeline — Stage 5: Test Specs
 
-This is **Stage 5** (optional, post-build) of the plan pipeline defined in `.claude/skills/plan-pipeline/SKILL.md`. Read that file first for the cross-stage convention (frontmatter format, registered values, stage interaction). Stage 1-4 produce/edit a phase or task plan; Stage 5 derives external **spec files** from screen-wiring / controller-wiring / cross-layer SIs of that plan.
+This is **Stage 5** (optional, post-build) of the plan pipeline defined in `.agents/skills/plan-pipeline/SKILL.md`. read that file first for the cross-stage convention (frontmatter format, registered values, stage interaction). Stage 1-4 produce/edit a phase or task plan; Stage 5 derives external **spec files** from screen-wiring / controller-wiring / cross-layer SIs of that plan.
 
 The skill is **skippable**: legacy plans (frontmatter without `test_specs_aware: true`) are routed to an abort message instructing migration; modern plans without any SI carrying `**Test Specs:**` (e.g., backend-pure phases) fall through silently.
 
@@ -24,7 +23,7 @@ Run **in order**; abort on the first failure.
 
 ### 1. Plan existence
 
-`Bash`-based stat on the resolved plan path. If file missing:
+run the command-based stat on the resolved plan path. If file missing:
 
 ```
 Plano não existe em <resolved-path>. Verifique se /plan-build já rodou para <slug>.
@@ -66,7 +65,7 @@ TEST_SPECS_COUNT=$(grep -c "^\*\*Test Specs:\*\*" "$PLAN" || echo 0)
 
 ### 4. (No host-only binary precondition)
 
-`/plan-test-specs` does NOT depend on the `playwright-cli` host binary. The binary's interactive workflow (Section 2 / Section 3 of the vendored skill) is not invoked by this skill nor by `/implement` Step 3a — both stages author specs and tests via single-pass LLM authoring (see `playwright-cli/VENDOR.md` § "Adaptations vs source"). The Playwright **test runner** (`@playwright/test` package in the frontend subproject) is a runtime dependency of `/implement` Step 4 (subagent runs the generated tests via the frontend subproject's Playwright invocation — e.g., `npx playwright test ...` for Node-based stacks), but that is the frontend subproject's dependency-manifest responsibility — not a precondition this skill checks.
+`/plan-test-specs` does NOT depend on the `playwright-cli` host binary. The binary's interactive workflow (Section 2 / Section 3 of the vendored skill) is not invoked by this skill nor by `/implement` Step 3a — both stages author specs and tests via single-pass LLM authoring (see `playwright-cli/VENDOR.md` § "Adaptations vs source"). The Playwright **test runner** (`@playwright/test` package in the frontend subproject) is a runtime dependency of `/implement` Step 4 (custom agent runs the generated tests via the frontend subproject's Playwright invocation — e.g., `npx playwright test ...` for Node-based stacks), but that is the frontend subproject's dependency-manifest responsibility — not a precondition this skill checks.
 
 ## Procedure
 
@@ -74,21 +73,21 @@ Three stages, em ordem. Stage 1 lê e classifica; Stage 2 emite report; Stage 3 
 
 ### Stage 1 — Iterate SIs and classify
 
-Locate every SI block via `Grep -n '^### SI-' "$PLAN"`. For each SI block:
+Locate every SI block via `search with line numbers '^### SI-' "$PLAN"`. For each SI block:
 
 1. **Bounded read** between this SI's header and the next `^### SI-` header (or end of file).
 2. **Compute discriminator triplet** (canonical algorithm — see § "Discovery via **Test Specs:** field" below for the full rationale):
 
-   The bounded read from Step 1 (the SI block content from `### SI-NN.X` until the next `### SI-` or EOF) is the canonical extraction mechanism. The pseudo-code below is illustrative and uses awk only to make the field-extraction logic concrete; the LLM may use the Read-tool excerpt instead.
+   The bounded read from Step 1 (the SI block content from `### SI-NN.X` until the next `### SI-` or EOF) is the canonical extraction mechanism. The pseudo-code below is illustrative and uses awk only to make the field-extraction logic concrete; the LLM may use the read-tool excerpt instead.
 
    ```bash
-   # Inputs: $SI_HEADER_LINE = the matched header from `Grep -n '^### SI-'` output
+   # Inputs: $SI_HEADER_LINE = the matched header from `search with line numbers '^### SI-'` output
    # (e.g., "42:### SI-03.5b — Tela de Signup (lógica & wiring)")
    SI_HEADER=$(echo "$SI_HEADER_LINE" | sed -E 's/^[0-9]+://')
    N=$(echo "$SI_HEADER" | sed -E 's|^### SI-([0-9]+)\.[0-9a-z.]+.*|\1|')   # ex: "03"
    Y=$(echo "$SI_HEADER" | sed -E 's|^### SI-[0-9]+\.([0-9a-z.]+).*|\1|')    # ex: "5" or "5b"
 
-   # Bounded slice of this SI's content (already obtained via Read in Step 1; awk shown for clarity):
+   # Bounded slice of this SI's content (already obtained via read in Step 1; awk shown for clarity):
    SI_BLOCK=$(awk "/^### SI-${N}\\.${Y}/,/^### SI-/" "$PLAN")
 
    HAS_TEST_SPECS=$(echo "$SI_BLOCK" | grep -c "^\*\*Test Specs:\*\*")
@@ -136,16 +135,16 @@ Locate every SI block via `Grep -n '^### SI-' "$PLAN"`. For each SI block:
 
    1. Inspect the directory's layout and dependency manifest for framework markers — entry-point conventions, framework-specific config files, and routing structure (e.g., a Next.js `app/` or `pages/` layout signals frontend; a Vite + React entry signals frontend; a NestJS-style controllers/modules layout signals backend; a Django `manage.py` or a Spring Boot `pom.xml` signals backend) — to infer the role unambiguously.
    2. Cross-reference `docs/project-plan.md`'s `### Subprojects` section, which typically annotates each subproject's role.
-   3. **If the mapping is still ambiguous** (e.g., two backend candidates, or a stack-agnostic name like `app/`), ask the user via `AskUserQuestion` before resolving the path. Do not guess — writing a spec to the wrong directory is silent corruption.
+   3. **If the mapping is still ambiguous** (e.g., two backend candidates, or a stack-agnostic name like `app/`), ask the user via `pergunte ao usuário e espere a resposta` before resolving the path. Do not guess — writing a spec to the wrong directory is silent corruption.
 
-5. **Read existing spec(s)** if any. Do a single Read per spec file (full content — specs are small, ~100-200 lines). Cross-layer iterates twice.
+5. **read existing spec(s)** if any. Do a single file read per spec file (full content — specs are small, ~100-200 lines). Cross-layer iterates twice.
 
 6. **Compute lifecycle state per scenario** of the spec — the per-cenário classification feeds the delta report:
 
    | State | Detection | Decision in Stage 3 |
    |---|---|---|
    | **NEW** | AC do plano sem cenário cobrindo | Generate scenario; mark `Source: auto`; set `Last sync` ao timestamp da operação |
-   | **PRESERVED** | Cenário existe; mtime do source (phase plan) ≤ `Last sync` do cenário | Re-stamp `Last sync` (Edit cirúrgica substitui só a linha) — atualiza file mtime como side-effect |
+   | **PRESERVED** | Cenário existe; mtime do source (phase plan) ≤ `Last sync` do cenário | Re-stamp `Last sync` (edit cirúrgica substitui só a linha) — atualiza file mtime como side-effect |
    | **MANUAL** | Cenário com `Source: manual` ou sem `Source` field | Skip silently (não toca o file; user é dono) |
    | **UPDATED** | Cenário com `Source: auto` E mtime do plano > `Last sync` | Warning only (v1) |
    | **DELETED** | Cenário com `Source: auto` cobrindo apenas ACs que sumiram do plano | Warning only (v1) |
@@ -176,11 +175,11 @@ Locate every SI block via `Grep -n '^### SI-' "$PLAN"`. For each SI block:
 8. **Accumulate** per-spec:
    - List of (state, scenario_id, AC_set) tuples.
    - Coverage gap (`ACs_no_spec`).
-   - Whether any Edit will fire in Stage 3 (PRESERVED re-stamp ou NEW append).
+   - Whether any edit will fire in Stage 3 (PRESERVED re-stamp ou NEW append).
 
 ### Stage 2 — Surface delta report
 
-Emit a single block to user (no `AskUserQuestion` in v1 — informational only):
+Emit a single block to user (no `pergunte ao usuário e espere a resposta` in v1 — informational only):
 
 ```
 /plan-test-specs: delta report for <slug>
@@ -214,7 +213,7 @@ Apply pass: vai emitir 3 NEW cenários + 3 Last sync re-stamps + 1 no-op file mt
 
 For each spec file:
 
-1. **NEW state per scenario**: Edit (or Write if file não existe) — append a new `#### N.M. <kebab-name>` block under the appropriate `### N. <Group Name>` section. Frontmatter is initialized on Write (first NEW per file). Each NEW scenario gets:
+1. **NEW state per scenario**: edit (or write if file não existe) — append a new `#### N.M. <kebab-name>` block under the appropriate `### N. <Group Name>` section. Frontmatter is initialized on write (first NEW per file). Each NEW scenario gets:
 
    ```markdown
    #### 1.2. <kebab-case-name>
@@ -230,7 +229,7 @@ For each spec file:
 
    Material de partida vem da UI Contract section (frontend) ou da API Contract section (backend) — interpretado autoral mas determinístico (mesmos prompts → mesmas saídas).
 
-2. **PRESERVED state per scenario**: Edit cirúrgica substitui apenas a linha `**Last sync:** <old-iso>` pelo `**Last sync:** <current-iso>`. Conteúdo do cenário fica intacto.
+2. **PRESERVED state per scenario**: edit cirúrgica substitui apenas a linha `**Last sync:** <old-iso>` pelo `**Last sync:** <current-iso>`. Conteúdo do cenário fica intacto.
 
 3. **MANUAL / UPDATED / DELETED / ORPHAN state**: skip — emite warning no Stage 2 já reportado, mas Stage 3 não toca conteúdo.
 
@@ -241,13 +240,13 @@ For each spec file:
    ```bash
    # For each spec path resolved in Stage 1 Step 4 (regardless of lifecycle state distribution):
    if grep -q "^\*\*Test Specs:\*\* _pending" <SI_BLOCK_in_PLAN>; then
-     # Edit cirúrgica no plano: replace `_pending /plan-test-specs_` with populated form
+     # edit cirúrgica no plano: replace `_pending /plan-test-specs_` with populated form
      # Single-subproject:    `see \`<spec-path>\``
      # Cross-layer:           `see \`<frontend-path>\`, \`<backend-path>\``
    fi
    ```
 
-   `_pending_` placeholder → `see \`<spec-path>\`` populated form. Single-subproject SI → 1 path; cross-layer SI → 2 paths comma-separated. Edit cirúrgica no plano. Forma populada:
+   `_pending_` placeholder → `see \`<spec-path>\`` populated form. Single-subproject SI → 1 path; cross-layer SI → 2 paths comma-separated. edit cirúrgica no plano. Forma populada:
 
    ```markdown
    **Test Specs:** see `<frontend-subproject>/specs/<feature>.plan.md`
@@ -261,7 +260,7 @@ For each spec file:
 
    If the field is already populated (`see ...`), skip — already done in a prior `/plan-test-specs` run.
 
-5. **Edge case — non-content-touching specs (zero NEW + zero PRESERVED Edits).** Quando TODOS os cenários de um spec ficaram em **UPDATED / MANUAL / DELETED / ORPHAN** states, nenhum Edit content-bearing fire e o file mtime stays old → /implement preflight aborta STALE mesmo após /plan-test-specs ter rodado. **Mitigação obrigatória (aplica-se inclusive a all-MANUAL specs):** emit um **no-op Edit no frontmatter do spec** (substituição idempotente do próprio valor atual — ler o frontmatter, escolher uma linha estável, e substituí-la por ela mesma) só pra bumpar o file mtime. Exemplo: para um spec frontend, replace `subproject: frontend` por `subproject: frontend`; para um spec backend, replace `subproject: backend` por `subproject: backend`. **Use o valor atual do campo, não um literal hardcoded** — substituir `subproject: backend` por `subproject: frontend` corromperia o spec e quebraria a detecção de runner em `/implement` Step 3a. O frontmatter bump **não viola** a invariant "user is owner of MANUAL content" porque nenhum cenário tem seu corpo tocado — a única mudança é file metadata. Alternativa equivalente: `Bash touch <spec-path>`. Skill **escolhe o no-op Edit** (não requer dispatch de Bash). Esta é a mitigação canônica do **MANUAL deadlock**: sem ela, all-MANUAL specs causariam loop infinito (`/implement` aborta STALE → user roda `/plan-test-specs` → MANUAL skip silently → file mtime ainda velho → `/implement` aborta STALE de novo).
+5. **Edge case — non-content-touching specs (zero NEW + zero PRESERVED Edits).** Quando TODOS os cenários de um spec ficaram em **UPDATED / MANUAL / DELETED / ORPHAN** states, nenhum edit content-bearing fire e o file mtime stays old → /implement preflight aborta STALE mesmo após /plan-test-specs ter rodado. **Mitigação obrigatória (aplica-se inclusive a all-MANUAL specs):** emit um **no-op edit no frontmatter do spec** (substituição idempotente do próprio valor atual — ler o frontmatter, escolher uma linha estável, e substituí-la por ela mesma) só pra bumpar o file mtime. Exemplo: para um spec frontend, replace `subproject: frontend` por `subproject: frontend`; para um spec backend, replace `subproject: backend` por `subproject: backend`. **Use o valor atual do campo, não um literal hardcoded** — substituir `subproject: backend` por `subproject: frontend` corromperia o spec e quebraria a detecção de runner em `/implement` Step 3a. O frontmatter bump **não viola** a invariant "user is owner of MANUAL content" porque nenhum cenário tem seu corpo tocado — a única mudança é file metadata. Alternativa equivalente: `run `touch` <spec-path>`. Skill **escolhe o no-op edit** (não requer dispatch de run the command). Esta é a mitigação canônica do **MANUAL deadlock**: sem ela, all-MANUAL specs causariam loop infinito (`/implement` aborta STALE → user roda `/plan-test-specs` → MANUAL skip silently → file mtime ainda velho → `/implement` aborta STALE de novo).
 
 ### Stage 4 — Output summary
 
@@ -281,7 +280,7 @@ If warnings count > 0, ensure the report references the line numbers (or just th
 
 ## Spec format (universal)
 
-The spec file is **NOT** a planning artifact — it does not follow `kind:` / `name:` convention from `.claude/skills/plan-pipeline/SKILL.md`. Specs are test contracts, parallel to `library-refs.md` exemption.
+The spec file is **NOT** a planning artifact — it does not follow `kind:` / `name:` convention from `.agents/skills/plan-pipeline/SKILL.md`. Specs are test contracts, parallel to `library-refs.md` exemption.
 
 ```markdown
 ---
@@ -356,15 +355,15 @@ Reason: the project's frontend testing convention is *"one file per feature/flow
 | State | Detection | v1 action |
 |---|---|---|
 | **NEW** | AC do plano sem cenário cobrindo | gerar cenário, marcar `Source: auto`, set `Last sync` ao timestamp da operação |
-| **PRESERVED** | Cenário existe; mtime do source (phase plan) ≤ `Last sync` do cenário | re-stamp Last sync (Edit cirúrgica substitui só a linha) — atualiza file mtime como side-effect |
+| **PRESERVED** | Cenário existe; mtime do source (phase plan) ≤ `Last sync` do cenário | re-stamp Last sync (edit cirúrgica substitui só a linha) — atualiza file mtime como side-effect |
 | **MANUAL** | Cenário com `Source: manual` ou sem `Source` field | skip silently |
 | **UPDATED** | Cenário com `Source: auto` E mtime do plano > `Last sync` | warning no delta report; user edita à mão |
 | **DELETED** | Cenário com `Source: auto` cobrindo apenas ACs que sumiram do plano | warning no delta report |
 | **ORPHAN** | `Covers AC: #N` aponta a AC inexistente no SI atual | warning no delta report |
 
-**Crítico — PRESERVED e file mtime.** O preflight do `/implement` checa **file mtime** (`stat -c %Y`) vs plan mtime. Se PRESERVED skipasse silently, file mtime ficaria antigo e preflight falsamente abortaria STALE. Por isso PRESERVED **emite Edit** mesmo com conteúdo OK — o Edit naturalmente atualiza file mtime. Esta é a operação que torna a sequência canônica `/plan-build` (append) → `/plan-test-specs` → `/implement` funcional.
+**Crítico — PRESERVED e file mtime.** O preflight do `/implement` checa **file mtime** (`stat -c %Y`) vs plan mtime. Se PRESERVED skipasse silently, file mtime ficaria antigo e preflight falsamente abortaria STALE. Por isso PRESERVED **emite edit** mesmo com conteúdo OK — o edit naturalmente atualiza file mtime. Esta é a operação que torna a sequência canônica `/plan-build` (append) → `/plan-test-specs` → `/implement` funcional.
 
-**MANUAL state — content untouched, but frontmatter bump still fires when ALL scenarios are MANUAL.** A skill respeita o user-as-owner-of-cenário: NÃO modifica corpo de cenário MANUAL nem adiciona/altera cenários adjacentes. **Mas** se TODOS os cenários do spec estão em MANUAL (i.e., zero NEW + zero PRESERVED Edits content-bearing fired), o no-op frontmatter Edit do Stage 3 Step 5 dispara mesmo assim — só pra bumpar file mtime e satisfazer `/implement` preflight. Isso elimina o deadlock onde all-MANUAL specs causariam loop infinito. Quando o spec tem mix de states (e.g., 2 NEW + 3 MANUAL), os NEW Edits naturalmente bumpam mtime; o no-op Step 5 só fire quando o set de Edits está vazio.
+**MANUAL state — content untouched, but frontmatter bump still fires when ALL scenarios are MANUAL.** A skill respeita o user-as-owner-of-cenário: NÃO modifica corpo de cenário MANUAL nem adiciona/altera cenários adjacentes. **Mas** se TODOS os cenários do spec estão em MANUAL (i.e., zero NEW + zero PRESERVED Edits content-bearing fired), o no-op frontmatter edit do Stage 3 Step 5 dispara mesmo assim — só pra bumpar file mtime e satisfazer `/implement` preflight. Isso elimina o deadlock onde all-MANUAL specs causariam loop infinito. Quando o spec tem mix de states (e.g., 2 NEW + 3 MANUAL), os NEW Edits naturalmente bumpam mtime; o no-op Step 5 só fire quando o set de Edits está vazio.
 
 **Limitação conhecida — UPDATED state overdetectado por file mtime global.** `mtime do plan` é file-level. Se user edita um SI backend independente, mtime sobe e TODO spec auto cobrindo qualquer SI é classificado UPDATED. v1 trata todos os UPDATED via warning; v2 considera per-SI mtime via parsing de Revisions blocks por SI.
 
@@ -380,9 +379,9 @@ The presence of `**Test Specs:**` field is the **trigger** (decides whether /pla
 
 ## Integration points
 
-- **plan-pipeline overview** — `/plan-test-specs` é Stage 5 (linked back from `.claude/skills/plan-pipeline/SKILL.md`).
+- **plan-pipeline overview** — `/plan-test-specs` é Stage 5 (linked back from `.agents/skills/plan-pipeline/SKILL.md`).
 - **plan-build** — emits `**Test Specs:** _pending /plan-test-specs_` placeholder em Xb / controller wiring / cross-layer SIs (phase-b.md, phase-c.md, screen-si.md) e `test_specs_aware: true` no frontmatter (phase-a.md). Output contract B7/C7 emite hint condicional pra invocar /plan-test-specs. **Trigger discriminator** (the placeholder string itself) is canonical — `/plan-test-specs` preflight greps for `^\*\*Test Specs:\*\* _pending` to count placeholders; `/implement` preflight uses the same regex.
-- **implement** — consome specs JIT no Step 3a (lê o spec, autora arquivo de teste via LLM single-pass; **1 spec → 1 file com N `test()` blocks**). Frontend: invoca `Skill playwright-cli` para carregar pattern references (test-generation.md, request-mocking.md, element-attributes.md) no contexto do LLM — NÃO invoca Section 2 interactive workflow nem `Bash playwright-cli generate` (subcomando inexistente). Backend: LLM-authored direto; o-que-testar e boas práticas por artefato vêm da Skill `testing-guide-{subproject}` (já carregada em `/implement` Step 2 para o subproject backend). Preflight modern aborta com `MISSING` / `STALE` / `PENDING TEST SPECS` (vide implement Skill § "Preflight").
+- **implement** — consome specs JIT no Step 3a (lê o spec, autora arquivo de teste via LLM single-pass; **1 spec → 1 file com N `test()` blocks**). Frontend: invoca `Skill playwright-cli` para carregar pattern references (test-generation.md, request-mocking.md, element-attributes.md) no contexto do LLM — NÃO invoca Section 2 interactive workflow nem `run the command playwright-cli generate` (subcomando inexistente). Backend: LLM-authored direto; o-que-testar e boas práticas por artefato vêm da Skill `testing-guide-{subproject}` (já carregada em `/implement` Step 2 para o subproject backend). Preflight modern aborta com `MISSING` / `STALE` / `PENDING TEST SPECS` (vide implement Skill § "Preflight").
 - **plan-validate** — **NO CHANGE.** Plan-validate continua operando só sobre `context.md`. Nenhum check spec-related; gates spec-related vivem em /plan-test-specs (delta report) e /implement preflight. Documentado em `docs/plan-spec-driven-test-skill.md` § "NO CHANGE".
 
 ## Failure modes + abort messages
@@ -394,7 +393,7 @@ The presence of `**Test Specs:**` field is the **trigger** (decides whether /pla
 | Modern plan sem **Test Specs:** SI | `grep -c "^\*\*Test Specs:\*\*"` = 0 | No-op exit silencioso. (Não é erro — fase backend pura ou foundations-only.) |
 | SI Xb com `**Route:**` (impossível por construção) | discriminator caso 5 | `SI-NN.X termina em 'b' E tem **Route:**. Estado inválido por construção — Xb nunca tem Route. Investigar emissão em phase-b.md. Provavelmente bug.` |
 | Fall-through (SI plain, sem Route, sem cross-layer) | discriminator FALL-THROUGH | `SI-NN.X tem **Test Specs:** mas não casa nenhum case válido. Run /plan-build <slug> --rebuild OR remova manualmente o **Test Specs:** field do SI antes de retry.` |
-| Spec file malformed Covers AC | parse fail | `Cenário <id> em <spec-path> tem **Covers AC:** malformado: '<line>'. Esperado: '#<int>(, #<int>)*'. Edit manualmente e rerun.` |
+| Spec file malformed Covers AC | parse fail | `Cenário <id> em <spec-path> tem **Covers AC:** malformado: '<line>'. Esperado: '#<int>(, #<int>)*'. edit manualmente e rerun.` |
 
 ## Coverage gate semantics (v1 reduzido)
 
@@ -423,7 +422,7 @@ Para cross-layer especificamente: cada spec (frontend.plan.md, backend.plan.md) 
 **v1 implementa:** default mode (analyze + apply NEW + re-stamp PRESERVED), MANUAL skip (com no-op frontmatter bump quando ALL-MANUAL pra evitar STALE deadlock), UPDATED/DELETED/ORPHAN warnings, single + cross-layer specs, no-op bump for non-content-touching specs, legacy abort, no-op exit em modern sem Specs.
 
 **v2 (under demand):**
-- `--reconcile` mode com `AskUserQuestion` per delta (UPDATED/DELETED/ORPHAN).
+- `--reconcile` mode com `pergunte ao usuário e espere a resposta` per delta (UPDATED/DELETED/ORPHAN).
 - `--force-regen <scenario>` override.
 - `--strict` flag (transforma warnings de coverage gate em abort hard).
 - `--analyze` flag dedicado (v1: default mode já é analyze + apply NEW; user roda novamente após editar).
