@@ -24,9 +24,9 @@ If the input is a phase reference (`phase NN`, `phase-NN-slug`, integer NN match
 
 ## Procedure
 
-### Step 1 — Triagem via `decisions-correlator`
+### Step 1 — Triagem via `decisions_correlator`
 
-Dispatch the existing `decisions-correlator` custom agent (already used by `/plan-context`) with:
+Dispatch the existing `decisions_correlator` custom agent (already used by `/plan-context`) with:
 
 - `mode`: `task` (matches the broader-pool semantics — searches all decisions docs except the current target's own; here there is no "own" doc, so all candidates are eligible)
 - `identifier`: a synthetic placeholder slug like `_decide-triage` (the agent reports this in its filter trace; it does not need a real file)
@@ -34,7 +34,7 @@ Dispatch the existing `decisions-correlator` custom agent (already used by `/pla
 
 The agent returns a ranked shortlist of `docs/decisions/technical-decisions-*.md` files semantically correlated with the input.
 
-_Note: this is the first runtime path that uses `decisions-correlator` with a synthetic slug in `mode=task`. The agent's task-mode pool is "every doc EXCEPT the task's own"; with a non-existent slug, the exclusion is a no-op so all docs become eligible — which is the intended triage behavior. SI-3.8 (smoke test, deferred) is the canonical place to verify the agent accepts this dispatch. If the agent rejects synthetic slugs in production, surface the error to the user and we redesign the triage step rather than silently switching to a different (narrower) pool._
+_Note: this is the first runtime path that uses `decisions_correlator` with a synthetic slug in `mode=task`. The agent's task-mode pool is "every doc EXCEPT the task's own"; with a non-existent slug, the exclusion is a no-op so all docs become eligible — which is the intended triage behavior. SI-3.8 (smoke test, deferred) is the canonical place to verify the agent accepts this dispatch. If the agent rejects synthetic slugs in production, surface the error to the user and we redesign the triage step rather than silently switching to a different (narrower) pool._
 
 Capture the agent's filter trace as proof-of-iteration. Surface it inline in the response so the user sees what was considered.
 

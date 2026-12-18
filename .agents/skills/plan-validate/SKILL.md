@@ -169,7 +169,7 @@ Fires when **all** of the following hold:
 3. No TD (current-scope OR inherited) with `Scope: Cross-layer | Repo-wide` covers contract-sync strategy.
 
 **Keyword heuristic (tech-agnostic)** applied to TWO context.md sources per TD:
-- (a) **Topic column** of `## Decisions Index` table (value derived from TD heading `## TD-NN: [Decision name]` by decisions-reader during plan-context assembly; there is NO `**Topic:**` literal field in the TD itself per `research/SKILL.md:230`).
+- (a) **Topic column** of `## Decisions Index` table (value derived from TD heading `## TD-NN: [Decision name]` by decisions_reader during plan-context assembly; there is NO `**Topic:**` literal field in the TD itself per `research/SKILL.md:230`).
 - (b) **`**Recommendation:**` prose** of `## Decisions Detail` (current-scope) AND `## Inherited Decisions Detail` (inherited).
 
 Keywords (case-insensitive): `contract | shape | schema | sync | shared types | codegen | type generation | DTO | OpenAPI | protobuf | swagger | grpc | interface-sharing`.
@@ -206,8 +206,8 @@ Inherited TD suppression: if phase 01 (or any prior phase) already has a matchin
 
 **Inventory open questions (when `## UI Inventory` is populated):**
 
-- read `### Open Questions from Inventory` sub-block inside `## UI Inventory` (already in context.md via inventory-digest-reader). Each bullet becomes an OQ-N with summary verbatim and resolution hint: `"Resolution: resolve via /plan-resolve <arg>, which will present pergunte ao usuário e espere a resposta for this item."`. Distinct from OQ-N emitted from pending TDs.
-- **Invariant preserved:** zero reads of the inventory file — `inventory-digest-reader` pre-processed the block into the digest in `context.md`.
+- read `### Open Questions from Inventory` sub-block inside `## UI Inventory` (already in context.md via inventory_digest_reader). Each bullet becomes an OQ-N with summary verbatim and resolution hint: `"Resolution: resolve via /plan-resolve <arg>, which will present pergunte ao usuário e espere a resposta for this item."`. Distinct from OQ-N emitted from pending TDs.
+- **Invariant preserved:** zero reads of the inventory file — `inventory_digest_reader` pre-processed the block into the digest in `context.md`.
 
 ### Check 7 — UI Coverage Gap (`UIG-N`)
 
@@ -238,7 +238,7 @@ Resolution hint in the issue text:
 
 **Slicing-only check. Suppressed when the phase has exactly 1 slice.**
 
-**Compute the slice set via atomic search set-arithmetic** (same primitive used by `decisions-reader` step 3 — no per-file iteration; tool semantics make iteration complete by construction):
+**Compute the slice set via atomic search set-arithmetic** (same primitive used by `decisions_reader` step 3 — no per-file iteration; tool semantics make iteration complete by construction):
 
 1. `search and list matching files '^scope_type: phase$' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` → set `S_phase` (every phase-scope decisions doc on disk).
 2. `search and list matching files '^related_phases:\s*\[(?:[^\]]*[,\s])?{NN}(?=[,\s\]])' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` (line-anchored ripgrep regex; **no `multiline` flag needed**; `{NN}` is the literal integer; trailing lookahead avoids consuming the closing `]`, correctly matching `[NN]` / `[..., NN]` / middle positions and rejecting `[12]` / `[21]` / `[]` for NN=2 — see `decisions-reader.md` test verification table). Result: set `S_NN`.
@@ -402,7 +402,7 @@ If any category has no open issues, still include the heading and render `_None.
 - **Task mode — `DG-N` never fires.** The dependency-gap concept belongs to phase lineage, which does not apply to tasks.
 - **Task mode — the `MD-N ≥ 2` advisory is informational only.** It does NOT block `status: clean` when all other checks pass. Fast path + advisory are independent: fast path triggers only when `MD-N` is zero; advisory triggers when `MD-N ≥ 2`.
 - **UIG-N fires only when `## UI Inventory` is populated.** Skip entirely when inventory absent or deferred. Never fabricate UIG-N for phases without UI scope.
-- **Zero inventory-file reads.** All UI information needed for validate (join table, server-connected components, open questions) is pre-processed into `## UI Inventory` by `inventory-digest-reader`. Invariant "validate reads only context.md" preserved.
+- **Zero inventory-file reads.** All UI information needed for validate (join table, server-connected components, open questions) is pre-processed into `## UI Inventory` by `inventory_digest_reader`. Invariant "validate reads only context.md" preserved.
 - **Do not classify UIG-N as a subcategory of MD-N or DG-N.** Distinct category with distinct resolution paths (per the principle that each category maps to distinct resolution semantics).
 - **Advisories never flip `status`.** `MC-cross-N` is tracked under the `advisories:` frontmatter array and rendered under `## Cross-slice Advisories`; it is informational and does NOT block `plan-build`. Only hard-error issues (including `CC-N`) flip `status` to `dirty`.
 - **Check 8 is suppressed for monolithic phases.** When `count(phase-scope docs for NN) == 1` — the common case for today's pipeline — skip Check 8 entirely. No `CC-N` and no `MC-cross-N` are emitted, and the `## Cross-slice Advisories` / `## Capability Consistency` sections are omitted from the body. Prevents advisory spam during first-slice bootstrap.

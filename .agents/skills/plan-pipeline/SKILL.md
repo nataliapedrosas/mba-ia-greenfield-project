@@ -97,7 +97,7 @@ Every stage skill needs the slug for its artifacts. Under the slicing model, **�
 
 ### Phase mode integer arg `NN`
 
-**Use atomic search set-arithmetic** — no per-file frontmatter iteration. Tool semantics make set computation complete by construction (search cannot silently skip files; it processes the entire input atomically). This is the canonical primitive used across `decisions-reader`, `decisions-detail-reader`, `plan-validate` Check 8, and `plan-build` Gate 9.5 — all of which reference back to this section.
+**Use atomic search set-arithmetic** — no per-file frontmatter iteration. Tool semantics make set computation complete by construction (search cannot silently skip files; it processes the entire input atomically). This is the canonical primitive used across `decisions_reader`, `decisions_detail_reader`, `plan-validate` Check 8, and `plan-build` Gate 9.5 — all of which reference back to this section.
 
 1. `search and list matching files '^scope_type: phase$' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` → set `S_phase` (every phase-scope decisions doc on disk).
 2. `search and list matching files '^related_phases:\s*\[(?:[^\]]*[,\s])?{NN}(?=[,\s\]])' docs/decisions/technical-decisions-*.md` with `output_mode: files_with_matches` (line-anchored ripgrep regex; **no `multiline` flag needed** — `^` matches line start in line-by-line mode by default; `{NN}` is the literal integer; trailing lookahead `(?=[,\s\]])` avoids consuming the closing `]`, correctly matching `[NN]` / `[..., NN]` / middle positions and rejecting `[12]` / `[21]` / `[]` for NN=2 — see `decisions-reader.md` for the test verification table). Result: set `S_NN`.
@@ -194,19 +194,19 @@ Never guess, never auto-recover, never partially proceed. The pipeline is determ
 
 Heavy reads (project-plan, globbing all decisions docs, scanning prior phases) are delegated to custom agents in `.codex/agents/`:
 
-- `decisions-reader` — globs and filters decisions docs; returns a structured TD index.
+- `decisions_reader` — globs and filters decisions docs; returns a structured TD index.
   - Phase mode: filter by `NN ∈ related_phases`.
   - Task mode: filter by filename match on the task's own decisions doc (if it exists).
-- `decisions-detail-reader` — extracts `**Recommendation**` prose + `**Libraries**` for each decided TD; output is embedded in context.md's `## Decisions Detail` section. Same mode-aware filter as `decisions-reader`.
-- `decisions-correlator` — (new) semantic filter across decisions docs by candidate pool.
+- `decisions_detail_reader` — extracts `**Recommendation**` prose + `**Libraries**` for each decided TD; output is embedded in context.md's `## Decisions Detail` section. Same mode-aware filter as `decisions_reader`.
+- `decisions_correlator` — (new) semantic filter across decisions docs by candidate pool.
   - Phase mode pool: `scope_type: ad-hoc` with `related_phases: []` (origin 3 — standalone and task research that would otherwise be invisible to phase mode).
   - Task mode pool: every decisions doc EXCEPT the task's own.
   Returns a ranked shortlist; the caller confirms inclusion via `pergunte ao usuário e espere a resposta`.
-- `phases-reader` — reads prior phases; returns Conventions to Match AND Inherited TD Details AND **Inherited Deferred Capabilities** (extracted from each prior phase's context.md `## Non-UI / Deferred Capabilities` rows where `Status: deferred`).
+- `phases_reader` — reads prior phases; returns Conventions to Match AND Inherited TD Details AND **Inherited Deferred Capabilities** (extracted from each prior phase's context.md `## Non-UI / Deferred Capabilities` rows where `Status: deferred`).
   - Phase mode: all prior phases (NN-1, NN-2, …).
   - Task mode: the latest completed phase (NN where every `phase-NN-*/progress.md` reports `Status: completed`). Sliced phases count as completed only when ALL slices are done.
-- `plan-reader` — extracts target phase + neighbors from project-plan.md. **Only dispatched in phase mode** (project-plan.md is phase-exclusive).
-- `inventory-digest-reader` — reads the screen inventory file and returns a compact digest for embedding in context.md's `## UI Inventory` section (includes `### UI ↔ Capability Join`, `### Server-connected Components`, `### Open Questions from Inventory` verbatim).
+- `plan_reader` — extracts target phase + neighbors from project-plan.md. **Only dispatched in phase mode** (project-plan.md is phase-exclusive).
+- `inventory_digest_reader` — reads the screen inventory file and returns a compact digest for embedding in context.md's `## UI Inventory` section (includes `### UI ↔ Capability Join`, `### Server-connected Components`, `### Open Questions from Inventory` verbatim).
   - Phase mode: slug-exact lookup at `docs/inventories/screen-inventory-phase-NN-{slug}.md` (no wildcard). Caller must pass `slug` alongside `NN`.
   - Task mode: reads `docs/tasks/task-{slug}/inventory.md`.
   - Dispatched **conditionally** — only when the inventory file exists. Absence is handled by the caller via fallback placeholder (not an error).
@@ -214,7 +214,7 @@ Heavy reads (project-plan, globbing all decisions docs, scanning prior phases) a
 
 Acione os custom agents em paralelo usando seus arquivos correspondentes em `.codex/agents/`. Cada custom agent retorna uma resposta compacta estruturada (tabela ou formato YAML), que a conversa principal consolida sem carregar os arquivos-fonte completos.
 
-**custom agent default mode=phase (Decisão #25).** `phases-reader`, `decisions-reader`, `decisions-detail-reader`, `inventory-digest-reader` treat the absence of `mode` as `mode=phase`. Callers that never pass `mode` (legacy pre-rename dispatches, or any caller exercising phase behavior) continue to work unchanged. Task mode requires the caller to pass `mode=task` explicitly.
+**custom agent default mode=phase (Decisão #25).** `phases_reader`, `decisions_reader`, `decisions_detail_reader`, `inventory_digest_reader` treat the absence of `mode` as `mode=phase`. Callers that never pass `mode` (legacy pre-rename dispatches, or any caller exercising phase behavior) continue to work unchanged. Task mode requires the caller to pass `mode=task` explicitly.
 
 **When to use custom agents vs direct reads:**
 
@@ -339,13 +339,13 @@ Both follow the minimum frontmatter shape above.
 
 **Exception — `library-refs.md`.** This is a scope-agnostic library-docs cache owned by `plan-resolve`, not a planning artifact. It deliberately omits `kind:` / `name:` / `phase:` from its frontmatter (carrying only `libs:` + `sources_mtime:`) so the same file can be byte-copied across phase or task directories when an ad-hoc decisions doc with multiple `related_phases` introduces a shared library. Consumers of `library-refs.md` (only `plan-build`) treat it as content addressable by directory location, not by self-declared identity.
 
-**Exception — `inventory.md` / `screen-inventory-phase-NN-*.md`.** These are owned by `screen-inventory`, not by `plan-*` stages. They carry their own frontmatter schema (`Status: Pending | Validated`, `Date`, `Screens in scope: N`) documented inside `screen-inventory/SKILL.md`. Treated as external source files from the pipeline's perspective — the `inventory-digest-reader` custom agent wraps reads; no `plan-*` stage writes them.
+**Exception — `inventory.md` / `screen-inventory-phase-NN-*.md`.** These are owned by `screen-inventory`, not by `plan-*` stages. They carry their own frontmatter schema (`Status: Pending | Validated`, `Date`, `Screens in scope: N`) documented inside `screen-inventory/SKILL.md`. Treated as external source files from the pipeline's perspective — the `inventory_digest_reader` custom agent wraps reads; no `plan-*` stage writes them.
 
 ## Conventions inherited from existing phase docs
 
-The format of the final planning artifact — `phase-NN-{slug}.md` or `task-{slug}.md` — (Step Implementations, Technical Specifications, Dependency Map, Deliverables) is established by `docs/phases/phase-01-base-setup/phase-01-base-setup.md`. `plan-build` replicates this format regardless of mode. Cross-phase conventions (Portuguese prose + English identifiers, per-TD traceability via inline backticked refs, SI template structure, etc.) propagate through `context.md`'s `## Inherited Conventions` section: `phases-reader` extracts them from prior phases (reading each phase's `context.md`, with a fallback to a `## Conventions to Match` section in the phase doc for legacy phases that still carry one), and `plan-context` flattens them into the current phase's (or task's) `## Inherited Conventions`. Final artifacts never emit a conventions section themselves — inheritance flows through `context.md`.
+The format of the final planning artifact — `phase-NN-{slug}.md` or `task-{slug}.md` — (Step Implementations, Technical Specifications, Dependency Map, Deliverables) is established by `docs/phases/phase-01-base-setup/phase-01-base-setup.md`. `plan-build` replicates this format regardless of mode. Cross-phase conventions (Portuguese prose + English identifiers, per-TD traceability via inline backticked refs, SI template structure, etc.) propagate through `context.md`'s `## Inherited Conventions` section: `phases_reader` extracts them from prior phases (reading each phase's `context.md`, with a fallback to a `## Conventions to Match` section in the phase doc for legacy phases that still carry one), and `plan-context` flattens them into the current phase's (or task's) `## Inherited Conventions`. Final artifacts never emit a conventions section themselves — inheritance flows through `context.md`.
 
-When UI is in scope, the same format contract for the final artifact applies: `UI Contracts` and `UI ↔ API Traceability Matrix` subsections in Technical Specifications follow the templates under `.agents/skills/plan-build/templates/tech-specs/` (`ui-contracts.md`, `traceability-matrix.md`). Cross-phase UI conventions (component naming, reuse patterns, routing conventions) propagate through `context.md`'s `## Inherited Conventions` section like any other convention — `phases-reader` extracts them as-is.
+When UI is in scope, the same format contract for the final artifact applies: `UI Contracts` and `UI ↔ API Traceability Matrix` subsections in Technical Specifications follow the templates under `.agents/skills/plan-build/templates/tech-specs/` (`ui-contracts.md`, `traceability-matrix.md`). Cross-phase UI conventions (component naming, reuse patterns, routing conventions) propagate through `context.md`'s `## Inherited Conventions` section like any other convention — `phases_reader` extracts them as-is.
 
 ## What lives here vs. in stage skills
 
