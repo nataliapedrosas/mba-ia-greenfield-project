@@ -9,11 +9,19 @@ const MAX_RETRIES = 5;
 
 function isPgUniqueViolationOnColumn(err: unknown, column: string): boolean {
   if (!(err instanceof QueryFailedError)) return false;
-  const e = err as any;
+  const queryError: unknown = err;
+  if (
+    typeof queryError !== 'object' ||
+    queryError === null ||
+    !('code' in queryError) ||
+    !('detail' in queryError)
+  )
+    return false;
+  const { code, detail } = queryError;
   return (
-    e.code === PG_UNIQUE_VIOLATION &&
-    typeof e.detail === 'string' &&
-    e.detail.includes(column)
+    code === PG_UNIQUE_VIOLATION &&
+    typeof detail === 'string' &&
+    detail.includes(column)
   );
 }
 

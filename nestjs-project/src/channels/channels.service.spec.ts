@@ -1,39 +1,58 @@
-import { QueryFailedError } from 'typeorm';
+import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { ChannelsService } from './channels.service';
 import { Channel } from './entities/channel.entity';
 
-function makeManager(overrides: Record<string, jest.Mock> = {}): any {
+interface ManagerMock {
+  findOne: jest.Mock<
+    Promise<Channel | null>,
+    [typeof Channel, { where: { nickname: string } }]
+  >;
+  create: jest.Mock<Channel, [typeof Channel, Partial<Channel>]>;
+  save: jest.Mock<Promise<Channel>, [Channel]>;
+}
+
+const mockFindOne = () =>
+  jest.fn<
+    Promise<Channel | null>,
+    [typeof Channel, { where: { nickname: string } }]
+  >();
+const mockCreate = () => jest.fn<Channel, [typeof Channel, Partial<Channel>]>();
+const mockSave = () => jest.fn<Promise<Channel>, [Channel]>();
+
+function makeManager(overrides: Partial<ManagerMock> = {}): ManagerMock {
   return {
-    findOne: jest.fn(),
-    create: jest.fn(),
-    save: jest.fn(),
+    findOne: mockFindOne(),
+    create: mockCreate(),
+    save: mockSave(),
     ...overrides,
   };
 }
 
 function makeChannel(nickname: string): Channel {
-  const c = new Channel();
-  c.id = 'uuid';
-  c.nickname = nickname;
-  c.name = nickname;
-  c.user_id = 'user-id';
-  c.description = null;
-  c.created_at = new Date();
-  c.updated_at = new Date();
-  return c;
+  const channel = new Channel();
+  channel.id = 'uuid';
+  channel.nickname = nickname;
+  channel.name = nickname;
+  channel.user_id = 'user-id';
+  channel.description = null;
+  channel.created_at = new Date();
+  channel.updated_at = new Date();
+  return channel;
 }
 
 function makeUniqueError(): QueryFailedError {
-  const err = new QueryFailedError('INSERT', [], new Error()) as any;
-  err.code = '23505';
-  err.detail = 'Key (nickname)=(abc) already exists.';
-  return err;
+  return Object.assign(new QueryFailedError('INSERT', [], new Error()), {
+    code: '23505',
+    detail: 'Key (nickname)=(abc) already exists.',
+  });
 }
 
-function makeDataSource(manager: any): any {
-  return {
-    transaction: jest.fn((cb: (manager: any) => Promise<any>) => cb(manager)),
-  };
+function makeDataSource(manager: ManagerMock): DataSource {
+  const transaction = jest.fn(
+    (callback: (entityManager: EntityManager) => Promise<Channel>) =>
+      callback(manager as unknown as EntityManager),
+  );
+  return { transaction } as unknown as DataSource;
 }
 
 describe('ChannelsService', () => {
@@ -41,9 +60,9 @@ describe('ChannelsService', () => {
     it('derives nickname from email prefix and saves when no collision', async () => {
       const channel = makeChannel('test');
       const manager = makeManager({
-        findOne: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockReturnValue(channel),
-        save: jest.fn().mockResolvedValue(channel),
+        findOne: mockFindOne().mockResolvedValue(null),
+        create: mockCreate().mockReturnValue(channel),
+        save: mockSave().mockResolvedValue(channel),
       });
       const service = new ChannelsService(makeDataSource(manager));
 
@@ -60,12 +79,11 @@ describe('ChannelsService', () => {
       const colliding = makeChannel('john');
       const resolved = makeChannel('john_abc');
       const manager = makeManager({
-        findOne: jest
-          .fn()
+        findOne: mockFindOne()
           .mockResolvedValueOnce(colliding)
           .mockResolvedValueOnce(null),
-        create: jest.fn().mockReturnValue(resolved),
-        save: jest.fn().mockResolvedValue(resolved),
+        create: mockCreate().mockReturnValue(resolved),
+        save: mockSave().mockResolvedValue(resolved),
       });
       const service = new ChannelsService(makeDataSource(manager));
 
@@ -79,13 +97,11 @@ describe('ChannelsService', () => {
     it('retries with suffix on concurrent unique constraint violation', async () => {
       const resolved = makeChannel('alice_abc');
       const manager = makeManager({
-        findOne: jest
-          .fn()
+        findOne: mockFindOne()
           .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(null),
-        create: jest.fn().mockReturnValue(resolved),
-        save: jest
-          .fn()
+        create: mockCreate().mockReturnValue(resolved),
+        save: mockSave()
           .mockRejectedValueOnce(makeUniqueError())
           .mockResolvedValueOnce(resolved),
       });
@@ -101,11 +117,10 @@ describe('ChannelsService', () => {
     });
 
     it('throws after exhausting max retries', async () => {
-      const existing = makeChannel('bob');
       const manager = makeManager({
-        findOne: jest.fn().mockResolvedValue(existing),
-        create: jest.fn(),
-        save: jest.fn(),
+        findOne: mockFindOne().mockResolvedValue(makeChannel('bob')),
+        create: mockCreate(),
+        save: mockSave(),
       });
       const service = new ChannelsService(makeDataSource(manager));
 
@@ -120,9 +135,9 @@ describe('ChannelsService', () => {
       const unexpectedError = new Error('Connection lost');
       const channel = makeChannel('carol');
       const manager = makeManager({
-        findOne: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockReturnValue(channel),
-        save: jest.fn().mockRejectedValue(unexpectedError),
+        findOne: mockFindOne().mockResolvedValue(null),
+        create: mockCreate().mockReturnValue(channel),
+        save: mockSave().mockRejectedValue(unexpectedError),
       });
       const service = new ChannelsService(makeDataSource(manager));
 
