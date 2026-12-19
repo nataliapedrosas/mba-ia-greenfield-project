@@ -1,0 +1,328 @@
+﻿---
+scope_type: phase
+related_phases: [3]
+status: decided
+date: 2026-12-19
+scope_description: "Decisões de fila, upload direto de até 10GB, organização S3-compatível, worker de vídeo, identificador único, streaming/download e ciclo de processamento para a Fase 03."
+---
+
+# Technical Decisions — Upload e Processamento de Vídeos
+
+_Subprojects in scope:_
+
+- `nestjs-project/` — escopo exclusivo desta fase: endpoints/contrato da API, persistência do rascunho, storage, fila e worker.
+
+> A Fase 03 entrega somente o contrato da API no backend. `next-frontend/` está fora do escopo: não haverá alteração de código, configuração ou interface frontend nesta fase.
+
+> Contexto e versões: `docs/project-plan.md` define o limite de 10GB, pré-cadastro como rascunho, extração de duração/metadados, thumbnail, URL única, streaming e download. `software-arch.mermaid` fixa API Nest.js, worker FFmpeg, PostgreSQL, storage S3/MinIO e fila TBD. No backend, `nestjs-project/package.json` declara NestJS `^11.0.1` e o lockfile instala `@nestjs/common`, `@nestjs/core` e `@nestjs/platform-express` 11.1.16. `compose.yaml` contém `nestjs-api`, `db` e `mailpit`, sem Redis, MinIO ou container worker; não há dependência de fila/S3 instalada nem módulo de vídeo existente. Candidatos pesquisados, não instalados: `@nestjs/bullmq` 11.0.5 (peer range aceita Nest 11) com BullMQ 5.81.6; `@aws-sdk/client-s3` 3.1194.0; imagem `redis:8.2.7-alpine`. O MinIO local escolhido pelo usuário é `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`; o usuário confirmou pull bem-sucedido. É uma imagem legada, sem atualizações, aceita somente para desenvolvimento local; produção usa S3. RustFS `rustfs/rustfs:1.1.0` permanece alternativa se a imagem deixar de estar disponível. FFmpeg/ffprobe serão instalados pelo pacote disponível na imagem base do worker, não se fixa FFmpeg 9.1. Fonte BullMQ foi servida pelo Context7 como v5.81.5, embora o candidato de pacote registrado seja 5.81.6. Fontes: [NestJS queues](https://docs.nestjs.com/techniques/queues), [BullMQ going to production](https://docs.bullmq.io/guide/going-to-production#max-memory-policy), [Redis official image tags](https://hub.docker.com/_/redis/tags), [Bitnami Legacy MinIO image](https://hub.docker.com/r/bitnamilegacy/minio), [Bitnami MinIO image tags](https://hub.docker.com/r/bitnamilegacy/minio/tags), [Bitnami MinIO bucket initialization scripts](https://github.com/bitnami/containers/blob/8f13e2e46dcdb6b30fcd7e143eaa21ddd9c06818/bitnami/minio/2023/debian-11/rootfs/opt/bitnami/scripts/minio/setup.sh), [MinIO stale multipart cleanup settings](https://docs.min.io/aistor/administration/object-lifecycle-management/lifecycle-rule-patterns/), [MinIO API defaults](https://github.com/minio/minio/blob/master/internal/config/api/api.go), [RustFS Docker image](https://hub.docker.com/r/rustfs/rustfs/tags).
+>
+> A arquitetura fixa o contrato S3-compatível e registra MinIO local/S3 em produção. A imagem Bitnami Legacy é usada apenas no ambiente Docker local; S3 é o storage de produção. RustFS é a alternativa local se a imagem legada deixar de estar disponível. Em chamadas entre containers, usar o nome do serviço Compose; URL enviada ao navegador precisa ser alcançável por ele e não pode ser reescrita após a assinatura.
+
+---
+
+## TD-01: Tecnologia da fila de processamento
+
+**Scope:** Backend
+
+**Capability:** Serviço de processamento em segundo plano (filas)
+
+**Context:** O plano deixa a tecnologia TBD. A fila precisa desacoplar a requisição de upload do processamento pesado e permitir que o worker rode como processo/container separado. A seleção afeta infraestrutura Compose e dependências do backend. A integração NestJS documenta BullMQ com Redis e recuperação de jobs persistidos; Bull legado está em manutenção. Também há uma alternativa de fila PostgreSQL, mas adiciona acoplamento e uso do banco transacional para carga de jobs.
+
+**Options:**
+
+### Option A: BullMQ com Redis
+BullMQ persiste jobs no Redis e permite produtores e workers em processos distintos; NestJS oferece o wrapper `@nestjs/bullmq`. Redis seria um novo serviço Compose, conectado pelo hostname do serviço.
+
+- **Pros:** integração NestJS documentada; retentativas, backoff, concorrência e recuperação após reinício; worker pode escalar sem escalar a API.
+- **Cons:** adiciona Redis à infraestrutura ainda não presente; banco da fila e PostgreSQL ficam como serviços separados a operar; API e worker precisam da mesma configuração de Redis.
+
+### Option B: Fila em PostgreSQL (por exemplo, BullMQ PostgreSQL backend ou pg-boss)
+A fila grava e reserva tarefas no PostgreSQL já usado pelo projeto. O worker compartilha o mesmo serviço `db`, sem broker adicional.
+
+- **Pros:** menos serviço de infraestrutura local; reaproveita a persistência existente e facilita operação inicial.
+- **Cons:** mistura carga de fila e dados de produto; exige validar compatibilidade da implementação com Nest 11 e com a versão PostgreSQL 17 declarada no Compose; não há integração de fila instalada nem convenção anterior no repositório.
+
+### Option C: RabbitMQ
+A API publica mensagens em um broker RabbitMQ e um consumidor separado processa os jobs. O Compose precisaria de RabbitMQ e a integração poderia usar Nest microservices ou cliente AMQP.
+
+- **Pros:** broker dedicado com semântica de mensageria e desacoplamento entre produtor e consumidor; útil caso o sistema evolua para vários tipos de consumidores.
+- **Cons:** mais infraestrutura e configuração que a necessidade atual de uma fila de processamento de vídeo; integração exige escolhas adicionais de ack, dead-letter e reentrega.
+
+**Recommendation:** **Option A (BullMQ + Redis)** — oferece a integração NestJS mais direta e recursos de retry já alinhados ao worker separado da arquitetura; o custo de adicionar Redis ao Compose é explícito e limitado. Configurar Redis com `maxmemory-policy noeviction`: a documentação BullMQ recomenda essa política porque eviction de chaves pode corromper o estado da fila e `noeviction` é a configuração que garante o comportamento correto. A documentação consultada via Context7 veio da versão 5.81.5, um patch abaixo do candidato 5.81.6 registrado; confirmar a documentação correspondente à versão instalada ao implementar. A opção B pode ser reconsiderada se evitar um broker for prioridade operacional, depois de validar a compatibilidade das versões.
+
+**Decision:** A (BullMQ + Redis, com `maxmemory-policy noeviction`) — decisão do usuário em 2026-12-19.
+
+**Libraries:** `@nestjs/bullmq` 11.0.5 (candidato para Nest 11), `bullmq` 5.81.6 (candidato; versão instalada: nenhuma; documentação Context7 consultada serviu 5.81.5), imagem Redis `redis:8.2.7-alpine` (tag existente consultada; serviço Compose ainda inexistente; configurar `maxmemory-policy noeviction`).
+
+---
+
+## TD-02: Protocolo de upload grande e pré-cadastro do rascunho
+
+**Scope:** Backend
+
+**Capability:** Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance; Pré-cadastro automático do vídeo como rascunho ao iniciar o upload
+
+**Context:** Arquivos de até 10GB não devem atravessar a API. Esta fase define somente endpoints/contrato backend para iniciar, enviar e concluir, sem implementar cliente frontend. O vídeo precisa existir como rascunho antes do envio dos bytes. Multipart permite reenvio de partes sem reenviar o objeto completo, mas demanda coordenação e limpeza de uploads incompletos. A documentação existente `technical-decisions-next-frontend-config-base.md` contém `next-frontend-config-base/TD-03` e define BFF estrito; ela é contexto para o consumidor futuro, não trabalho desta fase.
+
+**Options:**
+
+### Option A: Multipart direto ao storage com URLs pré-assinadas por parte
+O cliente chama a API; a API cria um vídeo em `draft`, inicia multipart no storage e devolve um identificador de upload e URLs curtas por parte. O cliente envia cada parte diretamente ao storage e informa à API os ETags/part numbers para conclusão; a API completa/verifica o objeto e agenda o processamento.
+
+- **Pros:** bytes não passam pela API; falha de parte pode ser retomada isoladamente; adequada a arquivos grandes e transferência concorrente; credenciais do storage não chegam ao cliente.
+- **Cons:** maior complexidade de handshake, CORS e coleta de partes órfãs; cliente precisa guardar e devolver ETags; URL pré-assinada permite uso dentro das permissões/validade assinadas.
+
+### Option B: PUT único direto ao storage com URL pré-assinada
+A API cria o rascunho e emite uma URL para um único PUT. O cliente transmite o arquivo completo ao storage e depois sinaliza conclusão.
+
+- **Pros:** handshake e cliente mais simples; o arquivo continua sem passar pela API.
+- **Cons:** uma interrupção exige repetir o PUT inteiro; menos adequada a 10GB e conexões instáveis; a URL pode ser reutilizada até expirar e sobrescrever a mesma chave, então a chave deve ser exclusiva por upload.
+
+### Option C: Upload resumível via protocolo tus com servidor tus separado
+O cliente envia blocos resumíveis a um serviço tus que persiste offset e estado; o serviço grava no storage compatível.
+
+- **Pros:** protocolo padronizado de retomada e offset, independente da implementação de UI; retomada após reconexão sem gerenciar ETags no cliente.
+- **Cons:** introduz outro serviço e armazenamento de estado; integração adicional para gravar em S3/MinIO; não reaproveita o fluxo S3 multipart já suportado no storage escolhido.
+
+**Recommendation:** **Option A (multipart direto com URL pré-assinada)** — satisfaz a restrição de não transportar o arquivo pela API e permite retomar apenas partes falhas. No início, a API valida o tamanho declarado (positivo e até 10.000.000.000 bytes, interpretação decimal recomendada para “10GB”) antes de criar o rascunho e o multipart. Na conclusão, completa o multipart, faz `HeadObject` e compara o tamanho real com o declarado e o limite antes de enfileirar. A conclusão é idempotente: usa `jobId = videoId`; repetição retorna o estado existente e não cria outro job. A documentação AWS confirma multipart com partes independentes e URLs pré-assinadas sem credenciais do cliente; AWS SDK v3 3.1194.0 é o candidato consultado, não dependência existente. [S3 multipart upload](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html), [AWS SDK for JavaScript v3](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/).
+
+**Decision:** A (multipart direto ao storage com URLs pré-assinadas por parte; validação do tamanho declarado e do objeto concluído; conclusão idempotente com `jobId = videoId`) — decisão do usuário em 2026-12-19.
+
+**Libraries:** `@aws-sdk/client-s3` 3.1194.0 e `@aws-sdk/s3-request-presigner` (v3, candidato; não instalados).
+
+---
+
+## TD-03: Buckets, endpoints assinados e storage local
+
+**Scope:** Backend
+
+**Capability:** Serviço de armazenamento de arquivos (vídeos e thumbnails)
+
+**Context:** S3-compatível já está decidido. A assinatura SigV4 cobre o host canonicalizado: trocar `minio:9000` por `localhost:9000` depois de assinar invalida a assinatura. Logo, a API precisa assinar usando o endpoint público alcançável pelo browser, enquanto API e worker usam o endpoint interno Compose para operações servidor-servidor. O browser envia `Origin`. A imagem de desenvolvimento escolhida pelo usuário é Bitnami Legacy MinIO `2025.7.23-debian-12-r5`, com digest `sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`; o usuário informou e o Docker local confirmou que o pull foi bem-sucedido. A imagem é legada e não recebe atualizações, risco aceito para uso apenas local; produção usa S3. RustFS é o fallback caso a imagem deixe de estar disponível.
+
+**Options:**
+
+### Option A: Dois buckets privados; MinIO Bitnami Legacy
+Separar `video-originals` e `video-thumbnails`, com chaves `videos/{videoId}/{uploadId}/source` e `videos/{videoId}/thumbnail.jpg`. Fixar `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`. O usuário confirmou que `docker pull bitnamilegacy/minio:2025.7.23-debian-12-r5` concluiu com esse digest; o Docker local apresenta o mesmo RepoDigest. API/worker usam `http://minio:9000`; o signer usa `http://localhost:9000` (ou hostname público de produção) desde a criação da assinatura.
+
+- **Pros:** conserva MinIO conforme o enunciado e `software-arch.mermaid`; a imagem foi publicada pela Bitnami e teve pull confirmado; endpoints, assinatura e chaves seguem convenções S3; buckets separam originais de derivados.
+- **Cons:** imagem Bitnami Legacy não recebe atualizações nem suporte e pode ser removida do registry. Risco aceito porque o uso é restrito ao desenvolvimento local; produção usa S3.
+
+### Option B: Dois buckets privados; RustFS como alternativa
+Usar `rustfs/rustfs:1.1.0` se a imagem Bitnami Legacy MinIO deixar de estar disponível. RustFS oferece API compatível com S3 e segue em desenvolvimento ativo; a compatibilidade exigida deve ser exercitada na versão escolhida.
+
+- **Pros:** alternativa S3-compatível com imagem publicada e projeto ativo; evita depender de uma imagem MinIO legada se esta sair do registry.
+- **Cons:** não é MinIO; diferenças S3 podem aparecer em operações menos comuns e exigem validação na integração.
+
+### Option C: Um bucket privado com prefixos, usando RustFS
+Usar `videos/originals/{videoId}/{uploadId}/source` e `videos/thumbnails/{videoId}/thumbnail.jpg` no mesmo bucket, com a imagem/tag da Option B.
+
+- **Pros:** menos buckets para criar e configurar; organização por prefixo preserva separação lógica.
+- **Cons:** a separação depende de regras por prefixo e não oferece fronteira operacional tão clara quanto buckets distintos.
+
+**Recommendation:** **Option A (MinIO Bitnami Legacy local, dois buckets privados)** — manter MinIO conforme o enunciado e `software-arch.mermaid`, usando `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`. O pull foi confirmado pelo usuário e o mesmo RepoDigest consta na imagem local. `MINIO_DEFAULT_BUCKETS=video-originals,video-thumbnails` cria os buckets na inicialização, sem container separado de bootstrap; não definir `MINIO_SKIP_CLIENT=yes`, pois isso desabilita o cliente que cria os buckets. Configurar CORS em desenvolvimento com o comportamento padrão MinIO (origins `*`) é aceito nesta fase. Em produção, usar S3 e aplicar `BucketCORS` nos buckets com origins explícitos. A imagem é legada, sem atualizações ou suporte e pode ser removida; esse risco é aceito apenas para desenvolvimento local, já que produção usa S3. Se a imagem deixar de estar disponível, usar RustFS `rustfs/rustfs:1.1.0`. API e worker usam hostname Compose `minio`; assinaturas para o browser são geradas com o host público desde o início, pois o host faz parte da assinatura SigV4. Manter origens/headers necessários na configuração CORS de produção, incluindo exposição de `ETag` para multipart e headers de Range. Manter dados em volume Docker. Redis usa `redis:8.2.7-alpine` e `maxmemory-policy noeviction`. [Bitnami Legacy MinIO](https://hub.docker.com/r/bitnamilegacy/minio), [Bitnami MinIO bucket initialization scripts](https://github.com/bitnami/containers/blob/8f13e2e46dcdb6b30fcd7e143eaa21ddd9c06818/bitnami/minio/2023/debian-11/rootfs/opt/bitnami/scripts/minio/setup.sh), [Bitnami Legacy tags](https://hub.docker.com/r/bitnamilegacy/minio/tags), [MinIO stale upload cleanup defaults](https://docs.min.io/aistor/administration/object-lifecycle-management/lifecycle-rule-patterns/), [MinIO API configuration defaults](https://github.com/minio/minio/blob/master/internal/config/api/api.go), [RustFS image](https://hub.docker.com/r/rustfs/rustfs/tags), [AWS SigV4 presigned requests](https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html), [S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManageCorsUsing.html).
+
+Para cada ambiente, manter endpoint interno para API/worker `http://minio:9000` localmente e endpoint público de assinatura para browser (por exemplo `http://localhost:9000` em desenvolvimento e hostname HTTPS público em produção). O presigner deve gerar a assinatura já com o host público; não assinar com `minio:9000` e depois trocar por `localhost:9000`, porque host integra a assinatura SigV4. A resposta da API contém a URL já assinada com endpoint público. Em desenvolvimento, aceitar o CORS padrão do MinIO (origins wildcard). Em produção S3, configurar CORS por bucket com `BucketCORS`, origins autorizadas, métodos e headers necessários e exposição de `ETag`, `Accept-Ranges`, `Content-Range` e `Content-Length`. O storage responde a preflight `OPTIONS` conforme essa regra; `OPTIONS` não é valor de `AllowedMethods`. Multipart precisa expor `ETag` para o cliente devolver `PartNumber` + `ETag` na conclusão. [AWS SigV4 presigned requests](https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html), [AWS SDK v3 presigner](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/), [S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManageCorsUsing.html).
+
+**Decision:** A (dois buckets privados no MinIO Bitnami Legacy `2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`; buckets criados via `MINIO_DEFAULT_BUCKETS`; CORS padrão aceito apenas em desenvolvimento; S3 com `BucketCORS` em produção; RustFS como fallback) — decisão do usuário em 2026-12-19.
+
+**Libraries:** AWS SDK for JavaScript v3 `@aws-sdk/client-s3` 3.1194.0 (candidato; não instalado); Redis `redis:8.2.7-alpine`; storage local `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20` (pull confirmado pelo usuário); alternativa `rustfs/rustfs:1.1.0`.
+
+---
+
+## TD-04: Código/entrada do worker e processamento FFmpeg
+
+**Scope:** Backend
+
+**Capability:** Processamento automático do vídeo após upload (extração de duração e metadados); Geração automática de thumbnail a partir de um frame do vídeo
+
+**Context:** O diagrama prevê container separado `Video Worker (FFmpeg)`. Isso não exige outro subprojeto: API e worker podem compartilhar fonte e build NestJS, com entrypoint/command Compose diferentes. Arquivos de 10GB não devem ser armazenados integralmente em memória; FFmpeg/ffprobe podem ler URLs HTTP, mas seek e expiração do URL influenciam o processamento. A biblioteca `fluent-ffmpeg` está deprecated e o repositório foi arquivado em 2025; o runtime atual `node:25.6.0-slim` já fornece `child_process.spawn`. A imagem não instala FFmpeg hoje; adicioná-lo via pacote disponível na distribuição base e registrar a versão resolvida, não fixar FFmpeg 9.1.
+
+**Options:**
+
+### Option A: Mesmo código `nestjs-project`, container/entrypoint worker e download temporário
+Compilar um único código backend com `main.ts` para API e entrypoint independente para worker; Compose executa comandos diferentes a partir do mesmo artefato/imagem. O worker usa AWS SDK com endpoint interno do serviço Compose `minio` (`http://minio:9000`) para stream do objeto a arquivo temporário e executa ffprobe/ffmpeg sobre o arquivo.
+
+- **Pros:** um domínio e dependências de aplicação; deploy/configuração versionados juntos; worker e API escalam independentemente; arquivo local permite seek sem URL assinada expirar.
+- **Cons:** imagem worker precisa incluir binários FFmpeg e reservar disco suficiente para um arquivo até 10GB mais saída; downloads adicionam I/O de rede e disco.
+
+### Option B: Projeto/subprojeto worker separado
+Worker tem package/build/deploy independentes e consome a fila e storage via protocolo, sem compartilhar o runtime do Nest.
+
+- **Pros:** dependências e ciclo de release isolados; pode usar outro runtime ou escalar e atualizar sem rebuild da API.
+- **Cons:** duplica contratos de job/configuração S3/DB; amplia superfície de manutenção sem outro runtime ou equipe definidos no escopo.
+
+### Option C: Mesmo código, mas processar diretamente da URL pré-assinada por HTTP Range
+Worker fornece a URL ao ffprobe/ffmpeg e esses processos leem o objeto via HTTP, sem criar cópia temporária completa.
+
+- **Pros:** menos armazenamento temporário; permite buscar intervalos, potencialmente reduzindo bytes lidos para metadados e um frame.
+- **Cons:** URL assinada precisa continuar válida durante todos os seeks; requer endpoint interno assinável e suporte consistente a Range do S3 local e de produção; diagnóstico/retry fica dependente de falhas de rede durante a execução.
+
+### Option D: Wrapper `fluent-ffmpeg`
+O worker usa uma API fluent para formar e controlar subprocessos FFmpeg, em vez de chamar o binário via Node core.
+
+- **Pros:** interface JavaScript encadeável e eventos simplificados para operações comuns.
+- **Cons:** upstream declara a biblioteca deprecated, arquivada e incompatível com versões recentes; não recomendada para novo código.
+
+**Recommendation:** **Option A** (mesma codebase com processo/container independente, arquivo temporário e `child_process.spawn`). Use o nome Compose do serviço de storage para buscar o objeto e faça stream para disco, sem bufferizar 10GB. Reservar espaço temporário para um objeto de até 10GB por job concorrente, além das saídas geradas; remover arquivos temporários em bloco de limpeza `finally` tanto após sucesso quanto após falha, inclusive na recuperação de jobs retryáveis. `spawn` aceita argumentos em array, executa assincronamente e permite observar streams/exit code; não use shell interpolation. Para thumbnail, amostrar frames no intervalo de 10% a 90% da duração e escolher um frame representativo via filtro `thumbnail`; se o vídeo for curto demais para essa janela, usar o frame central. Gravar JPEG. Instalar ffmpeg/ffprobe pelo gerenciador de pacotes da imagem base Debian e registrar a versão efetivamente instalada no build (`ffmpeg -version`); não fixar 9.1. [Node.js v25.6.0 child_process](https://r2.nodejs.org/dist/v25.6.0/docs/api/child_process.html), [fluent-ffmpeg deprecation/archive](https://github.com/fluent-ffmpeg/node-fluent-ffmpeg), [ffprobe JSON](https://ffmpeg.org/ffprobe.html), [FFmpeg thumbnail filter](https://ffmpeg.org/ffmpeg-filters.html#thumbnail).
+
+**Decision:** A (mesma codebase NestJS em container/entrypoint separado; download temporário do objeto; `child_process.spawn` para ffprobe/ffmpeg; thumbnail JPEG de frame representativo) — decisão do usuário em 2026-12-19.
+
+**Libraries:** `node:child_process` (Node.js built-in; backend image `node:25.6.0-slim`); FFmpeg/ffprobe via base-image package (exact version not fixed here).
+
+---
+
+## TD-05: Identificador e URL pública única do vídeo
+
+**Scope:** Backend
+
+**Capability:** URL única por vídeo, sem conflito com outros vídeos
+
+**Context:** O endereço público precisa ser único mesmo quando vídeos têm títulos iguais ou mudam de título. URL baseada apenas em título/slug não garante isso. Não há módulo ou entidade de vídeo existente, então não há identificador prévio a preservar.
+
+**Options:**
+
+### Option A: UUID aleatório como identificador canônico
+Cada registro recebe UUID e a rota usa esse identificador (`/videos/{uuid}`). Um índice/constraint único no banco reforça a unicidade; a chave de storage pode derivar do mesmo ID, sem usar o título.
+
+- **Pros:** gera IDs sem coordenação central entre instâncias; não depende do título, nickname ou ordem de criação; formato amplamente suportado em PostgreSQL e TypeScript.
+- **Cons:** URL menos legível; expõe um identificador opaco que ainda não constitui autorização.
+
+### Option B: Sequência numérica do banco
+O PostgreSQL gera um identificador incremental, usado diretamente na rota.
+
+- **Pros:** simples, compacto e naturalmente único dentro da tabela; implementação alinhada a IDs numéricos relacionais.
+- **Cons:** previsível e enumerável; URL depende da sequência daquele banco e não é portátil entre ambientes/datasets.
+
+### Option C: Slug do título mais sufixo
+Normalizar título em slug e anexar sufixo aleatório ou sequencial quando houver colisão.
+
+- **Pros:** legível e compartilhável; pode melhorar reconhecimento do conteúdo.
+- **Cons:** exige tratar renomeação e colisões; mistura metadado mutável com identidade; URL mais complexa.
+
+**Recommendation:** **Option A (UUID como identidade canônica)** — garante unicidade sem acoplar rota a título e escala entre instâncias sem coordenação; um UUID não substitui checagens de autorização/status. Slug legível pode ser adicionado depois como informação não canônica, se necessário.
+
+**Decision:** A (UUID como identificador canônico da URL do vídeo) — decisão do usuário em 2026-12-19.
+
+---
+
+## TD-06: Streaming por Range e download
+
+**Scope:** Backend
+
+**Capability:** Reprodução via streaming (sem necessidade de download completo); Download do vídeo pelo usuário
+
+**Context:** O contrato backend precisa permitir reprodução sem obter o objeto inteiro e download. Storage S3 oferece GET de byte range, respondendo com 206 e `Content-Range`; encaminhar bytes pela API aumenta seu tráfego e conexões. A fase de visibilidade é posterior: o plano introduz público/unlisted na Fase 04 e detalha na Fase 05 que unlisted só abre pelo link direto e não aparece em listagens. A política de status abaixo foi definida pelo usuário para a Fase 03; a aplicação da visibilidade público/unlisted fica para as fases que a especificam.
+
+**Política de acesso (decisão do usuário):** o dono autenticado do canal pode consultar o registro/metadados em qualquer status (`draft`, `processing`, `ready`, `error`), mas streaming e download só estão disponíveis em `ready`. Qualquer outro usuário, autenticado ou anônimo, só acessa vídeo em `ready`; nos demais status a API retorna 404 sem revelar que o vídeo existe. Download segue as mesmas regras do streaming. Visibilidade público/unlisted é escopo posterior, conforme Fases 04 e 05 do plano.
+
+**Options:**
+
+### Option A: API autoriza e emite URL GET pré-assinada; cliente acessa storage direto
+O consumidor solicita uma URL GET à API; a API aplica a política acima e as regras de visibilidade definidas nas fases correspondentes antes de emitir URL curta para o objeto pronto. O consumidor envia Range diretamente ao storage; download usa `Content-Disposition: attachment` e as mesmas verificações de autorização.
+
+- **Pros:** bytes não atravessam nem ocupam sockets/memória da API; S3 suporta Range GET/206; download grande escala no storage.
+- **Cons:** URL é bearer até expirar; endpoint de storage e CORS/host precisam ser acessíveis ao navegador; MinIO local deve ser publicado em endereço alcançável fora da rede Docker.
+
+### Option B: API faz proxy do GET e encaminha Range/resposta
+O cliente chama uma rota API que valida acesso, solicita ao storage o intervalo correspondente e transmite status e headers ao cliente.
+
+- **Pros:** URL do storage fica oculta; controle e logging centralizados; CORS simplificado no domínio público da API.
+- **Cons:** cada byte ocupa conexão e largura de banda da API, contrariando a meta de não afetar performance para conteúdo muito grande; encaminhamento correto de headers/status exige cuidado.
+
+**Recommendation:** **Option A (acesso direto por URL pré-assinada)** — mantém a API no plano de emissão e deixa o tráfego volumoso no storage. GET deve aceitar Range e devolver 206/`Content-Range`; download inclui `Content-Disposition: attachment`. Só emitir URLs de mídia para status `ready`, aplicando a política de proprietário e as regras de visibilidade das fases posteriores; para não-proprietários de vídeos em outros status responder 404. [S3 GetObject Range](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html), [AWS presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html), [Plano do projeto](../project-plan.md).
+
+**Decision:** URLs GET pré-assinadas com Range/206 e download direto do storage, sujeitas à política de acesso definida pelo usuário em 2026-12-19: dono autenticado do canal consulta metadados em qualquer status (`draft`, `processing`, `ready`, `error`), mas streaming/download somente em `ready`; demais usuários, autenticados ou anônimos, acessam apenas vídeos `ready`, recebendo 404 nos demais status. Download segue a mesma regra do streaming. Visibilidade público/unlisted fica para as Fases 04/05.
+
+**Libraries:** AWS SDK for JavaScript v3 3.1194.0 (candidato; não instalado).
+
+---
+
+## TD-07: Estados do processamento e falhas
+
+**Scope:** Backend
+
+**Capability:** Processamento automático do vídeo após upload (extração de duração e metadados); Geração automática de thumbnail a partir de um frame do vídeo
+
+**Context:** Um job pode falhar por indisponibilidade temporária ou por conteúdo inválido. O plano exige processamento automático, mas não determina estados nem política de retry; a API e o worker precisam concordar sobre quando um vídeo está disponível. A fila proposta suporta tentativas e backoff, e o banco deve manter estado de produto e causa útil de falha, sem depender da retenção de eventos da fila.
+
+**Options:**
+
+### Option A: Estados persistidos `draft → processing → ready | error`, retry limitado
+O draft é criado ao iniciar upload; após verificação de conclusão passa a `processing`; sucesso de ffprobe + thumbnail grava metadados e muda para `ready`. Falhas transitórias usam tentativas limitadas com backoff exponencial; esgotadas, estado `error` e motivo/código são gravados, com possibilidade de reprocessamento explícito.
+
+- **Pros:** estado visível e persistente independente da fila; diferencia upload incompleto, processamento e disponibilidade; bounded retries evitam loop infinito.
+- **Cons:** exige sincronizar transições e tornar job idempotente para que retry não duplique thumbnail nem reverta sucesso.
+
+### Option B: Retry indefinido até sucesso
+Manter o vídeo em `processing` e reentregar falhas indefinidamente, sem estado terminal de erro.
+
+- **Pros:** falha temporária prolongada pode se recuperar sem intervenção; reduz necessidade de ferramenta de reprocessamento manual.
+- **Cons:** erro permanente de formato pode consumir recursos indefinidamente; usuário e operação não distinguem falha de processamento lento.
+
+### Option C: Uma tentativa, qualquer falha encerra em erro
+Qualquer erro da fila muda o vídeo imediatamente para `error`; não há retry automático.
+
+- **Pros:** comportamento simples e previsível; nenhum trabalho repetido.
+- **Cons:** erro transitório de storage/rede exige ação manual; risco de falha evitável em uma etapa assíncrona.
+
+**Recommendation:** **Option A (estados persistidos e retry limitado)** — mantém os estados solicitados pelo produto e recupera erros transitórios sem reprocessamento sem fim. Como valor inicial a confirmar na implementação, usar três tentativas totais com backoff exponencial e jitter; classificar mídia inválida como falha permanente se o worker conseguir detectá-la. Registrar código/mensagem sanitizada, preservar detalhe técnico nos logs e permitir reenqueue explícito. O número de tentativas e os tempos são parâmetros recomendados, não requisitos do plano. BullMQ documenta `attempts`, backoff exponencial e idempotência como suporte para retries. [BullMQ retries](https://docs.bullmq.io/guide/retrying-failing-jobs), [BullMQ idempotent jobs](https://docs.bullmq.io/patterns/idempotent-jobs).
+
+**Decision:** A (estados persistidos `draft → processing → ready | error`, retry limitado com backoff e registro sanitizado da falha) — decisão do usuário em 2026-12-19.
+
+**Libraries:** BullMQ 5.81.6 (candidato; versão instalada: nenhuma).
+
+---
+
+## TD-08: Limpeza de multipart abandonado e rascunhos sem objeto
+
+**Scope:** Backend
+
+**Capability:** Pré-cadastro automático do vídeo como rascunho ao iniciar o upload
+
+**Context:** Multipart pode ficar incompleto se o cliente fecha ou perde conexão; o vídeo pré-cadastrado pode permanecer `draft` sem objeto final. Sem limpeza, partes incompletas acumulam custo de storage e drafts órfãos ocupam registros sem possibilidade de processamento. MinIO implementa limpeza periódica nativa de uploads multipart stale por `MINIO_API_STALE_UPLOADS_EXPIRY` (padrão `24h`) e `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL` (padrão `6h`); a ação de lifecycle S3 `AbortIncompleteMultipartUpload` não é suportada pelo servidor MinIO.
+
+**Options:**
+
+### Option A: Apenas abort explícito pela API
+Ao cancelar ou detectar falha, a API chama `AbortMultipartUpload`; não há vencimento automático.
+
+- **Pros:** limpeza imediata em cancelamentos conhecidos; controle detalhado no backend.
+- **Cons:** não cobre browser fechado, indisponibilidade ou crash antes do abort; drafts abandonados precisam de política própria.
+
+### Option B: Apenas limpeza nativa de multipart pelo MinIO
+MinIO remove uploads multipart antigos conforme `MINIO_API_STALE_UPLOADS_EXPIRY` e verifica uploads stale no intervalo definido por `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL`; o draft continua no banco para reconciliação posterior.
+
+- **Pros:** cobre uploads esquecidos mesmo com API indisponível; não exige job de abort ativo para a limpeza local.
+- **Cons:** limpeza é periódica, não imediata, e não atualiza o draft no PostgreSQL; são configurações específicas do servidor MinIO e não se aplicam ao storage S3 de produção.
+
+### Option C: Abort explícito + limpeza nativa MinIO + lifecycle S3 em produção
+A API chama `AbortMultipartUpload` em cancelamentos conhecidos. Como backstop para clientes que somem ou falhas da API, MinIO local remove uploads stale conforme as configurações nativas (declarar explicitamente `MINIO_API_STALE_UPLOADS_EXPIRY=24h` e `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL=6h`). Em produção, S3 usa regra lifecycle `AbortIncompleteMultipartUpload`. Drafts abandonados permanecem em `draft` nesta fase; expiração após 30 dias é melhoria futura fora do escopo.
+
+- **Pros:** aborta imediatamente cancelamentos conhecidos; MinIO limpa partes stale mesmo após crash/indisponibilidade; S3 aplica lifecycle em produção.
+- **Cons:** limpeza nativa MinIO vale apenas para desenvolvimento local; produção depende de configurar e manter lifecycle no S3. O prazo de 24h é configuração inicial, não requisito do plano.
+
+**Recommendation:** **Option C** — combinar abort explícito na API com limpeza nativa do MinIO local (`MINIO_API_STALE_UPLOADS_EXPIRY=24h`, `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL=6h`) e lifecycle `AbortIncompleteMultipartUpload` no S3 de produção. Não configurar essa regra lifecycle no MinIO, pois o servidor não a suporta. Drafts abandonados permanecem `draft`; expiração após 30 dias é melhoria futura fora do escopo desta fase. O valor de 24h é configuração inicial, não requisito do plano. [MinIO cleanup de multipart](https://docs.min.io/aistor/administration/object-lifecycle-management/lifecycle-rule-patterns/), [MinIO defaults e variáveis](https://github.com/minio/minio/blob/master/internal/config/api/api.go), [Bitnami Legacy MinIO](https://hub.docker.com/r/bitnamilegacy/minio).
+
+**Decision:** C (abort explícito pela API + limpeza nativa stale do MinIO local com expiry `24h` e intervalo `6h` + lifecycle `AbortIncompleteMultipartUpload` no S3 de produção; drafts abandonados permanecem `draft`, e expiração após 30 dias fica como melhoria futura fora do escopo) — decisão do usuário em 2026-12-19.
+
+---
+
+## Decisions Summary
+
+| ID | Scope | Decision | Recommendation | Choice |
+|----|-------|----------|---------------|--------|
+| TD-01 | Backend | Tecnologia da fila | BullMQ + Redis | A (BullMQ + Redis; `noeviction`) |
+| TD-02 | Backend | Upload grande e rascunho | Multipart direto; validação de tamanho e conclusão idempotente | A (multipart direto; validação de tamanho; `jobId = videoId`) |
+| TD-03 | Backend | Buckets, endpoints, CORS e storage local | Bitnami Legacy MinIO com digest fixo; `MINIO_DEFAULT_BUCKETS`; CORS permissivo local | A (Bitnami Legacy MinIO com tag/digest; dois buckets; RustFS fallback) |
+| TD-04 | Backend | Worker e processamento de mídia | Container independente com ffprobe + ffmpeg | A (mesma codebase; entrypoint de worker; disco temporário; `spawn`) |
+| TD-05 | Backend | URL única por vídeo | UUID canônico | A (UUID canônico) |
+| TD-06 | Backend | Streaming e download | URL GET pré-assinada com Range/206 | Política do usuário (proprietário/status; download igual ao streaming) |
+| TD-07 | Backend | Status e falhas | `draft → processing → ready | error`, retry limitado | A (estados persistidos; retries limitados) |
+| TD-08 | Backend | Limpeza de multipart/draft abandonado | Abort explícito + limpeza stale nativa MinIO + lifecycle no S3 produção | C (abort explícito + MinIO stale cleanup + S3 lifecycle; draft fica `draft`) |
+
+## Open Questions
+
+Nenhuma questão em aberto registrada. A expiração de drafts abandonados após 30 dias fica anotada como melhoria futura fora do escopo desta fase.
+
+
