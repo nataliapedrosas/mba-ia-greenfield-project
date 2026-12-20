@@ -21,7 +21,7 @@ libs:
     context7_id: "/aws/aws-sdk-js-v3"
     fetched_at: "2026-12-20"
 sources_mtime:
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T13:04:12-04:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T19:35:16-04:00"
 ---
 
 # phase-03-videos — Library References

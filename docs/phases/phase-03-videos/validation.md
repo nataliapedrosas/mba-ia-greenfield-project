@@ -2,7 +2,7 @@
 kind: phase
 name: phase-03-videos
 status: dirty
-issue_count: 2
+issue_count: 0
 sources_mtime:
   docs/phases/phase-03-videos/context.md: "2026-12-20T13:04:12-04:00"
   docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T13:04:12-04:00"
@@ -62,11 +62,13 @@ issues:
     summary: "Não há autenticação opcional para rotas públicas que distinguem o dono"
     resolved_by: "phase-03-videos/TD-06"
   - id: IC-7
-    status: open
+    status: resolved
     summary: "Código de erro `upload_expired` em minúsculas; o código existente usa UPPER_SNAKE_CASE"
+    resolved_by: "phase-03-videos/TD-02"
   - id: AMB-7
-    status: open
+    status: resolved
     summary: "part-urls e parts sem pré-condição de status; ListParts em upload concluído vira 410"
+    resolved_by: "phase-03-videos/TD-02, phase-03-videos/TD-07, phase-03-videos/TD-08"
 advisories: []
 ---
 
@@ -76,11 +78,11 @@ advisories: []
 
 ### Inconsistencies
 
-- **IC-7** — TD-02 (Revisions, 2026-12-20, AMB-5) define a resposta 410 com código `upload_expired`, em minúsculas. O código existente emite `DomainException` com códigos em UPPER_SNAKE_CASE (`EMAIL_ALREADY_EXISTS`, `INVALID_CREDENTIALS`, `EMAIL_NOT_CONFIRMED`, `INVALID_TOKEN`, `TOKEN_EXPIRED` em `nestjs-project/src/common/exceptions/domain.exception.ts`), e o `DomainExceptionFilter` os devolve no campo `error` (`{ statusCode, error, message }`, phase-02-auth/TD-07). Explicit choice: (a) ajustar o código para `UPLOAD_EXPIRED` via `/plan-resolve` (Append revision em TD-02); (b) manter minúsculas e registrar em TD-02 por que a Fase 03 diverge do padrão.
+_None._
 
 ### Ambiguities
 
-- **AMB-7** — TD-02 (Revisions, AMB-1/AMB-5) define `POST /videos/{id}/upload/part-urls` e `GET /videos/{id}/upload/parts` só para o dono e agora consultando `ListParts`. Quando o multipart não existe mais, a resposta é 410 `upload_expired` e "o vídeo continua `draft`". Não há pré-condição de status para essas rotas, ao contrário de `DELETE /videos/{id}/upload` (só `draft`) e `POST /videos/{id}/reprocess` (só `error`). Com o vídeo já concluído (`processing`, `ready` ou `error`), o multipart também não existe: `ListParts` falharia com `NoSuchUpload` e a API responderia 410 `upload_expired`, um erro que não corresponde ao estado do vídeo. Explicit choice: definir o comportamento dessas duas rotas para vídeo fora de `draft` (por exemplo, o mesmo 404/409 de outra rota, ou devolver o estado existente) em uma Revision de TD-02.
+_None._
 
 ### Missing Decisions
 
@@ -104,8 +106,10 @@ _None._
 
 ## Resolved Issues
 
-_Rodada 3 (2026-12-20): as 13 pendências abaixo foram reverificadas contra `context.md`, o decisions doc, `library-refs.md`, `docs/project-plan.md` e o código de `nestjs-project/`; todas seguem resolvidas. As pendências novas desta rodada são IC-7 e AMB-7, acima._
+_Rodada 3 (2026-12-20): as 13 pendências abaixo foram reverificadas contra `context.md`, o decisions doc, `library-refs.md`, `docs/project-plan.md` e o código de `nestjs-project/`; todas seguem resolvidas. As pendências novas desta rodada, IC-7 e AMB-7, foram resolvidas depois pelo `/plan-resolve 03` e estão listadas abaixo. O status continua `dirty` até o próximo `/plan-validate`._
 
+- **IC-7** — Código de erro `upload_expired` em minúsculas; o código existente usa UPPER_SNAKE_CASE. resolved_by: phase-03-videos/TD-02 (Revisions): código `UPLOAD_EXPIRED`. Resolvida no `/plan-resolve 03` (rodada 3); aguarda reverificação no `/plan-validate`.
+- **AMB-7** — part-urls e parts sem pré-condição de status; ListParts em upload concluído vira 410. resolved_by: phase-03-videos/TD-02, phase-03-videos/TD-07, phase-03-videos/TD-08 (Revisions): 409 `INVALID_VIDEO_STATUS` fora de `draft` (parts, part-urls, DELETE) e fora de `error` (reprocess); 409 `VIDEO_JOB_LOCKED` no reprocess com o job travado. Resolvida no `/plan-resolve 03` (rodada 3); aguarda reverificação no `/plan-validate`.
 - **IC-1** — Rate limit não é restrito ao AuthModule: ThrottlerGuard é global no código. resolved_by: phase-03-videos/TD-02 (Revisions).
 - **IC-2** — Plano pede URL curta; TD-05 adota UUID canônico. resolved_by: phase-03-videos/TD-05 (Revisions).
 - **IC-3** — Guia de testes usa storage em filesystem local; TDs exigem S3/MinIO. resolved_by: phase-03-videos/TD-03 (Revisions).

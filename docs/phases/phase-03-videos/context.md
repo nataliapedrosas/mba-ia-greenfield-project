@@ -3,14 +3,14 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-17T08:36:51-04:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T13:04:12-04:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T19:35:16-04:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth-frontend/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/phase-02-auth.md: "2026-12-17T08:57:04-04:00"
   .claude/skills/testing-guide-nestjs-project/SKILL.md: "2026-12-20T11:56:26-04:00"
-  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T13:04:12-04:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T19:36:24-04:00"
 ---
 
 # phase-03-videos — Context
@@ -116,6 +116,8 @@ _Source files:_
 - 2026-12-20 — Divergência de tamanho no `HeadObject` da conclusão: a API apaga o objeto, o vídeo passa de `draft` a `error` com código de falha, responde 422 e não enfileira. Esse erro não é reprocessável; o dono recomeça com um novo vídeo. Rationale: sem objeto órfão no storage e falha visível ao dono. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Rate limit: as rotas de vídeo sobrepõem o limite global (10 req/60s) com `@Throttle()` de 100 req/60s. O `ThrottlerGuard` registrado como `APP_GUARD` no `AuthModule` vale para a API inteira. Rationale: proteger contra abuso sem travar upload nem reprodução. Origem: IC-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Multipart expirado na retomada e na conclusão: `POST /videos/{id}/upload/part-urls` (que passa a consultar `ListParts` antes de assinar, pois assinar não consulta o storage), `GET /videos/{id}/upload/parts` e a conclusão respondem 410 com código `upload_expired`; o vídeo continua `draft`, e o dono cancela com `DELETE /videos/{id}/upload` e recomeça com um novo vídeo. A conclusão primeiro confere se já foi feita: vídeo fora de `draft` devolve o estado existente; vídeo em `draft` sem multipart, mas com o objeto presente (`HeadObject`), segue para a verificação de tamanho e o enfileiramento. Rationale: sem estado novo no banco e sem confundir conclusão repetida com expiração. Origem: AMB-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Código do 410 em UPPER_SNAKE_CASE (substitui `upload_expired` da Revision anterior): `UPLOAD_EXPIRED`, emitido por uma `UploadExpiredException extends DomainException` (status 410) e devolvido no campo `error` pelo `DomainExceptionFilter`, como os demais códigos de `domain.exception.ts`. Rationale: um único formato de código no campo `error` para os clientes. Origem: IC-7 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Pré-condição de status em `POST /videos/{id}/upload/part-urls` e `GET /videos/{id}/upload/parts`: com o vídeo fora de `draft` (`processing`, `ready` ou `error`) respondem 409 `INVALID_VIDEO_STATUS` (`InvalidVideoStatusException extends DomainException`, status 409), sem consultar o `ListParts`. Ordem das checagens: dono (404 para os demais, como em TD-06), status (409), `ListParts` (410 `UPLOAD_EXPIRED`). Assim o 410 só significa multipart expirado em vídeo `draft`. A mesma exceção vale para `DELETE /videos/{id}/upload` (TD-08) e `POST /videos/{id}/reprocess` (TD-07). Rationale: erro que corresponde ao estado do vídeo e uma regra única para as rotas de upload. Origem: AMB-7 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-03
 
@@ -170,6 +172,7 @@ _Source files:_
 - 2026-12-20 — Metadados persistidos: duração, largura, altura, codec de vídeo, codec de áudio (nulo sem áudio), container e tamanho em bytes. Rationale: cobre o player e a validação de codecs com colunas tipadas. Origem: AMB-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Gatilho do reenqueue: `POST /videos/{id}/reprocess`, só para o dono, com o vídeo em `error` e o objeto presente; falhas permanentes (mídia inválida, divergência de tamanho) são recusadas. Rationale: testável por E2E e sem acesso ao servidor. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Reenqueue executado pela API (substitui a remoção pelo worker descrita na primeira Revision de reenqueue): `POST /videos/{id}/reprocess` muda `error → processing` com update condicional, depois faz `getJob` + `remove` + `add` com o mesmo `jobId = videoId`. Se `remove()` falhar porque o job ainda está travado pelo worker, a API volta o vídeo para `error` e responde 409. Rationale: o gatilho está na API e o worker não tem como saber do pedido. Origem: IC-6 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Erros de `POST /videos/{id}/reprocess`: vídeo fora de `error` responde 409 `INVALID_VIDEO_STATUS` (`InvalidVideoStatusException`, mesma exceção de TD-02); o 409 do `remove()` com o job travado pelo worker usa o código `VIDEO_JOB_LOCKED` (`VideoJobLockedException extends DomainException`, status 409), para o cliente distinguir "estado errado" de "tente de novo mais tarde". Rationale: o código existente (UPPER_SNAKE_CASE, `domain.exception.ts`) separa dois conflitos com o mesmo status. Origem: AMB-7 e IC-6 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-08
 
@@ -181,6 +184,7 @@ _Source files:_
 
 - 2026-12-20 — Cancelamento: `DELETE /videos/{id}/upload`, só para o dono e com o vídeo em `draft`, aborta o multipart e remove o draft. Rationale: limpeza imediata, sem rascunho órfão. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Cancelamento com multipart já expirado: `DELETE /videos/{id}/upload` trata `NoSuchUpload` no abort como sucesso e remove o draft. Sem essa chamada, o vídeo continua `draft`. Rationale: o dono consegue limpar o rascunho mesmo depois da limpeza automática do storage. Origem: AMB-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Pré-condição de status do cancelamento: `DELETE /videos/{id}/upload` com o vídeo fora de `draft` responde 409 `INVALID_VIDEO_STATUS` (a exceção definida em TD-02), depois da checagem de dono (404 para os demais). Rationale: define o erro que a Revision de cancelamento deixava implícito e alinha as quatro rotas de upload. Origem: AMB-7 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ## Inherited Decisions Detail
 
