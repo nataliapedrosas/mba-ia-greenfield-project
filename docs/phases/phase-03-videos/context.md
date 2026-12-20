@@ -3,14 +3,14 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-17T08:36:51-04:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T12:42:52-04:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T13:04:12-04:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth-frontend/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/phase-02-auth.md: "2026-12-17T08:57:04-04:00"
   .claude/skills/testing-guide-nestjs-project/SKILL.md: "2026-12-20T11:56:26-04:00"
-  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T12:43:28-04:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T13:04:12-04:00"
 ---
 
 # phase-03-videos — Context
@@ -61,18 +61,18 @@ sources_mtime:
 | phase-03-videos/TD-01 | phase | Backend | Tecnologia da fila de processamento | decided | A (BullMQ + Redis) | `@nestjs/bullmq` 11.0.5, `bullmq` 6.9.0, `ioredis` 6.1.1, `redis:8.2.7-alpine` |
 |     └─ Last revision: 2026-12-20 — A fila passa a usar `bullmq` 6.9.0, com `ioredis` 6.1.1 instalado à parte | | | | | | |
 | phase-03-videos/TD-02 | phase | Backend | Protocolo de upload grande e pré-cadastro do rascunho | decided | A (multipart direto; URLs pré-assinadas) | `@aws-sdk/client-s3` 3.1194.0, `@aws-sdk/s3-request-presigner` |
-|     └─ Last revision: 2026-12-20 — Rate limit: as rotas de vídeo sobrepõem o limite global (10 req/60s) com `@Throt | | | | | | |
+|     └─ Last revision: 2026-12-20 — Multipart expirado na retomada e na conclusão | | | | | | |
 | phase-03-videos/TD-03 | phase | Backend | Buckets, endpoints assinados e storage local | decided | A (MinIO Bitnami Legacy; 2 buckets) | `@aws-sdk/client-s3` 3.1194.0, `redis:8.2.7-alpine`, `bitnamilegacy/minio:2025.7.23-debian-12-r5`, `rustfs/rustfs:1.1.0` (fallback) |
-|     └─ Last revision: 2026-12-20 — O endpoint público de assinatura vem de variável de ambiente; nos testes dentro  | | | | | | |
+|     └─ Last revision: 2026-12-20 — Chave do original passa a ser `videos/{videoId}/source` | | | | | | |
 | phase-03-videos/TD-04 | phase | Backend | Código/entrada do worker e processamento FFmpeg | decided | A (mesma codebase; entrypoint worker; `spawn`) | `node:child_process` (built-in), FFmpeg/ffprobe via base-image package |
 | phase-03-videos/TD-05 | phase | Backend | Identificador e URL pública única do vídeo | decided | A, revisada (UUID interno; ID curto na URL) | — |
 |     └─ Last revision: 2026-12-20 — A URL pública passa a usar um ID curto: 11 caracteres base64url gerados com `nod | | | | | | |
 | phase-03-videos/TD-06 | phase | Backend | Streaming por Range e download | decided | A (presigned GET + access policy) | AWS SDK for JavaScript v3 3.1194.0 |
 |     └─ Last revision: 2026-12-20 — Autenticação opcional: um novo decorator marca as rotas públicas que distinguem  | | | | | | |
 | phase-03-videos/TD-07 | phase | Backend | Estados do processamento e falhas | decided | A (estados persistidos; retry limitado) | BullMQ 6.9.0 |
-|     └─ Last revision: 2026-12-20 — Gatilho do reenqueue: `POST /videos/{id}/reprocess`, só para o dono, com o vídeo | | | | | | |
+|     └─ Last revision: 2026-12-20 — Reenqueue executado pela API | | | | | | |
 | phase-03-videos/TD-08 | phase | Backend | Limpeza de multipart abandonado e rascunhos sem objeto | decided | C (abort explícito + MinIO stale cleanup + S3 lifecycle) | — |
-|     └─ Last revision: 2026-12-20 — Cancelamento: `DELETE /videos/{id}/upload`, só para o dono e com o vídeo em `dra | | | | | | |
+|     └─ Last revision: 2026-12-20 — Cancelamento com multipart já expirado | | | | | | |
 
 _Source files:_
 
@@ -115,6 +115,7 @@ _Source files:_
 - 2026-12-20 — Contrato de retomada: parte fixa de 100 MiB (a última pode ser menor; ~96 partes em 10GB), URL de parte válida por 1h, `POST /videos/{id}/upload/part-urls` reemite URLs e `GET /videos/{id}/upload/parts` lista as partes já enviadas via `ListParts` (S3 é a fonte; partes não são persistidas no banco). Ambos só para o dono. Rationale: retomar sem estado extra no banco. Origem: AMB-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Divergência de tamanho no `HeadObject` da conclusão: a API apaga o objeto, o vídeo passa de `draft` a `error` com código de falha, responde 422 e não enfileira. Esse erro não é reprocessável; o dono recomeça com um novo vídeo. Rationale: sem objeto órfão no storage e falha visível ao dono. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Rate limit: as rotas de vídeo sobrepõem o limite global (10 req/60s) com `@Throttle()` de 100 req/60s. O `ThrottlerGuard` registrado como `APP_GUARD` no `AuthModule` vale para a API inteira. Rationale: proteger contra abuso sem travar upload nem reprodução. Origem: IC-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Multipart expirado na retomada e na conclusão: `POST /videos/{id}/upload/part-urls` (que passa a consultar `ListParts` antes de assinar, pois assinar não consulta o storage), `GET /videos/{id}/upload/parts` e a conclusão respondem 410 com código `upload_expired`; o vídeo continua `draft`, e o dono cancela com `DELETE /videos/{id}/upload` e recomeça com um novo vídeo. A conclusão primeiro confere se já foi feita: vídeo fora de `draft` devolve o estado existente; vídeo em `draft` sem multipart, mas com o objeto presente (`HeadObject`), segue para a verificação de tamanho e o enfileiramento. Rationale: sem estado novo no banco e sem confundir conclusão repetida com expiração. Origem: AMB-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-03
 
@@ -126,6 +127,7 @@ _Source files:_
 
 - 2026-12-20 — Testes de storage rodam contra o MinIO do Compose; não há adapter de filesystem. O guia `testing-guide-nestjs-project` foi atualizado. Rationale: multipart, URLs pré-assinadas, `HeadObject` e Range só são exercitados por um S3 real. Origem: IC-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — O endpoint público de assinatura vem de variável de ambiente; nos testes dentro do container ele é sobrescrito para `http://minio:9000` (`localhost:9000` segue como valor de desenvolvimento para o navegador). Os testes não exercitam o valor `localhost`. Rationale: dentro do container `localhost` é o próprio container; o mesmo código de assinatura é usado, sem truque de rede. Origem: IC-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Chave do original passa a ser `videos/{videoId}/source` no bucket `video-originals` (substitui `videos/{videoId}/{uploadId}/source`); a thumbnail segue `videos/{videoId}/thumbnail.jpg` em `video-thumbnails`. `{videoId}` é o UUID interno, não o ID curto público. O `UploadId` do S3 fica salvo no banco e não entra na chave. Rationale: o `UploadId` só existe depois de `CreateMultipartUpload`, que já exige a chave, e há um único original por vídeo. Origem: AMB-6 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-04
 
@@ -167,6 +169,7 @@ _Source files:_
 - 2026-12-20 — Formatos aceitos: MP4 (H.264, áudio AAC) e WebM (VP8/VP9/AV1, áudio Opus/Vorbis); vídeo sem áudio é aceito. O MIME declarado (`video/mp4`, `video/webm`) é validado no início do upload e container/codecs via `ffprobe` no worker. Formato fora da lista é falha permanente. Rationale: sem transcodificação, o original precisa tocar no navegador. Origem: AMB-2 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Metadados persistidos: duração, largura, altura, codec de vídeo, codec de áudio (nulo sem áudio), container e tamanho em bytes. Rationale: cobre o player e a validação de codecs com colunas tipadas. Origem: AMB-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Gatilho do reenqueue: `POST /videos/{id}/reprocess`, só para o dono, com o vídeo em `error` e o objeto presente; falhas permanentes (mídia inválida, divergência de tamanho) são recusadas. Rationale: testável por E2E e sem acesso ao servidor. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Reenqueue executado pela API (substitui a remoção pelo worker descrita na primeira Revision de reenqueue): `POST /videos/{id}/reprocess` muda `error → processing` com update condicional, depois faz `getJob` + `remove` + `add` com o mesmo `jobId = videoId`. Se `remove()` falhar porque o job ainda está travado pelo worker, a API volta o vídeo para `error` e responde 409. Rationale: o gatilho está na API e o worker não tem como saber do pedido. Origem: IC-6 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-08
 
@@ -177,6 +180,7 @@ _Source files:_
 **Revisions:**
 
 - 2026-12-20 — Cancelamento: `DELETE /videos/{id}/upload`, só para o dono e com o vídeo em `draft`, aborta o multipart e remove o draft. Rationale: limpeza imediata, sem rascunho órfão. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Cancelamento com multipart já expirado: `DELETE /videos/{id}/upload` trata `NoSuchUpload` no abort como sucesso e remove o draft. Sem essa chamada, o vídeo continua `draft`. Rationale: o dono consegue limpar o rascunho mesmo depois da limpeza automática do storage. Origem: AMB-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ## Inherited Decisions Detail
 

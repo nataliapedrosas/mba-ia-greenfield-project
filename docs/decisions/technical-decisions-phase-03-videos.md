@@ -99,6 +99,7 @@ O cliente envia blocos resumíveis a um serviço tus que persiste offset e estad
 - 2026-12-20 — Contrato de retomada: parte fixa de 100 MiB (a última pode ser menor; ~96 partes em 10GB), URL de parte válida por 1h, `POST /videos/{id}/upload/part-urls` reemite URLs e `GET /videos/{id}/upload/parts` lista as partes já enviadas via `ListParts` (S3 é a fonte; partes não são persistidas no banco). Ambos só para o dono. Rationale: retomar sem estado extra no banco. Origem: AMB-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Divergência de tamanho no `HeadObject` da conclusão: a API apaga o objeto, o vídeo passa de `draft` a `error` com código de falha, responde 422 e não enfileira. Esse erro não é reprocessável; o dono recomeça com um novo vídeo. Rationale: sem objeto órfão no storage e falha visível ao dono. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Rate limit: as rotas de vídeo sobrepõem o limite global (10 req/60s) com `@Throttle()` de 100 req/60s. O `ThrottlerGuard` registrado como `APP_GUARD` no `AuthModule` vale para a API inteira. Rationale: proteger contra abuso sem travar upload nem reprodução. Origem: IC-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Multipart expirado na retomada e na conclusão: `POST /videos/{id}/upload/part-urls` (que passa a consultar `ListParts` antes de assinar, pois assinar não consulta o storage), `GET /videos/{id}/upload/parts` e a conclusão respondem 410 com código `upload_expired`; o vídeo continua `draft`, e o dono cancela com `DELETE /videos/{id}/upload` e recomeça com um novo vídeo. A conclusão primeiro confere se já foi feita: vídeo fora de `draft` devolve o estado existente; vídeo em `draft` sem multipart, mas com o objeto presente (`HeadObject`), segue para a verificação de tamanho e o enfileiramento. Rationale: sem estado novo no banco e sem confundir conclusão repetida com expiração. Origem: AMB-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -142,6 +143,7 @@ Para cada ambiente, manter endpoint interno para API/worker `http://minio:9000` 
 
 - 2026-12-20 — Testes de storage rodam contra o MinIO do Compose; não há adapter de filesystem. O guia `testing-guide-nestjs-project` foi atualizado. Rationale: multipart, URLs pré-assinadas, `HeadObject` e Range só são exercitados por um S3 real. Origem: IC-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — O endpoint público de assinatura vem de variável de ambiente; nos testes dentro do container ele é sobrescrito para `http://minio:9000` (`localhost:9000` segue como valor de desenvolvimento para o navegador). Os testes não exercitam o valor `localhost`. Rationale: dentro do container `localhost` é o próprio container; o mesmo código de assinatura é usado, sem truque de rede. Origem: IC-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Chave do original passa a ser `videos/{videoId}/source` no bucket `video-originals` (substitui `videos/{videoId}/{uploadId}/source`); a thumbnail segue `videos/{videoId}/thumbnail.jpg` em `video-thumbnails`. `{videoId}` é o UUID interno, não o ID curto público. O `UploadId` do S3 fica salvo no banco e não entra na chave. Rationale: o `UploadId` só existe depois de `CreateMultipartUpload`, que já exige a chave, e há um único original por vídeo. Origem: AMB-6 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -301,6 +303,7 @@ Qualquer erro da fila muda o vídeo imediatamente para `error`; não há retry a
 - 2026-12-20 — Formatos aceitos: MP4 (H.264, áudio AAC) e WebM (VP8/VP9/AV1, áudio Opus/Vorbis); vídeo sem áudio é aceito. O MIME declarado (`video/mp4`, `video/webm`) é validado no início do upload e container/codecs via `ffprobe` no worker. Formato fora da lista é falha permanente. Rationale: sem transcodificação, o original precisa tocar no navegador. Origem: AMB-2 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Metadados persistidos: duração, largura, altura, codec de vídeo, codec de áudio (nulo sem áudio), container e tamanho em bytes. Rationale: cobre o player e a validação de codecs com colunas tipadas. Origem: AMB-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Gatilho do reenqueue: `POST /videos/{id}/reprocess`, só para o dono, com o vídeo em `error` e o objeto presente; falhas permanentes (mídia inválida, divergência de tamanho) são recusadas. Rationale: testável por E2E e sem acesso ao servidor. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Reenqueue executado pela API (substitui a remoção pelo worker descrita na primeira Revision de reenqueue): `POST /videos/{id}/reprocess` muda `error → processing` com update condicional, depois faz `getJob` + `remove` + `add` com o mesmo `jobId = videoId`. Se `remove()` falhar porque o job ainda está travado pelo worker, a API volta o vídeo para `error` e responde 409. Rationale: o gatilho está na API e o worker não tem como saber do pedido. Origem: IC-6 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -339,6 +342,7 @@ A API chama `AbortMultipartUpload` em cancelamentos conhecidos. Como backstop pa
 **Revisions:**
 
 - 2026-12-20 — Cancelamento: `DELETE /videos/{id}/upload`, só para o dono e com o vídeo em `draft`, aborta o multipart e remove o draft. Rationale: limpeza imediata, sem rascunho órfão. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Cancelamento com multipart já expirado: `DELETE /videos/{id}/upload` trata `NoSuchUpload` no abort como sucesso e remove o draft. Sem essa chamada, o vídeo continua `draft`. Rationale: o dono consegue limpar o rascunho mesmo depois da limpeza automática do storage. Origem: AMB-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -350,7 +354,7 @@ A API chama `AbortMultipartUpload` em cancelamentos conhecidos. Como backstop pa
 | TD-02 | Backend | Upload grande e rascunho | Multipart direto; validação de tamanho e conclusão idempotente | A (multipart direto; validação de tamanho; `jobId = videoId`) |
 | TD-03 | Backend | Buckets, endpoints, CORS e storage local | Bitnami Legacy MinIO com digest fixo; `MINIO_DEFAULT_BUCKETS`; CORS permissivo local | A (Bitnami Legacy MinIO com tag/digest; dois buckets; RustFS fallback) |
 | TD-04 | Backend | Worker e processamento de mídia | Container independente com ffprobe + ffmpeg | A (mesma codebase; entrypoint de worker; disco temporário; `spawn`) |
-| TD-05 | Backend | URL única por vídeo | UUID canônico | A (UUID canônico) |
+| TD-05 | Backend | URL única por vídeo | UUID como identidade interna; ID curto público de 11 caracteres (revisado) | A, revisada (UUID como chave interna; ID curto de 11 caracteres na URL pública) |
 | TD-06 | Backend | Streaming e download | URL GET pré-assinada com Range/206 | Política do usuário (proprietário/status; download igual ao streaming) |
 | TD-07 | Backend | Status e falhas | `draft → processing → ready | error`, retry limitado | A (estados persistidos; retries limitados) |
 | TD-08 | Backend | Limpeza de multipart/draft abandonado | Abort explícito + limpeza stale nativa MinIO + lifecycle no S3 produção | C (abort explícito + MinIO stale cleanup + S3 lifecycle; draft fica `draft`) |
