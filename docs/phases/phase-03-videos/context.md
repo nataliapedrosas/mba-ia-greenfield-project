@@ -3,13 +3,14 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-17T08:36:51-04:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T12:41:45-04:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T12:42:52-04:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth-frontend/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/phase-02-auth.md: "2026-12-17T08:57:04-04:00"
-  .claude/skills/testing-guide-nestjs-project/SKILL.md: "2026-12-17T08:36:51-04:00"
+  .claude/skills/testing-guide-nestjs-project/SKILL.md: "2026-12-20T11:56:26-04:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T12:43:28-04:00"
 ---
 
 # phase-03-videos — Context
@@ -57,14 +58,21 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries |
 |-----|--------|-------|-------|--------|----------|-----------|
-| phase-03-videos/TD-01 | phase | Backend | Tecnologia da fila de processamento | decided | A (BullMQ + Redis) | `@nestjs/bullmq` 11.0.5, `bullmq` 5.81.6, `redis:8.2.7-alpine` |
+| phase-03-videos/TD-01 | phase | Backend | Tecnologia da fila de processamento | decided | A (BullMQ + Redis) | `@nestjs/bullmq` 11.0.5, `bullmq` 6.9.0, `ioredis` 6.1.1, `redis:8.2.7-alpine` |
+|     └─ Last revision: 2026-12-20 — A fila passa a usar `bullmq` 6.9.0, com `ioredis` 6.1.1 instalado à parte | | | | | | |
 | phase-03-videos/TD-02 | phase | Backend | Protocolo de upload grande e pré-cadastro do rascunho | decided | A (multipart direto; URLs pré-assinadas) | `@aws-sdk/client-s3` 3.1194.0, `@aws-sdk/s3-request-presigner` |
+|     └─ Last revision: 2026-12-20 — Rate limit: as rotas de vídeo sobrepõem o limite global (10 req/60s) com `@Throt | | | | | | |
 | phase-03-videos/TD-03 | phase | Backend | Buckets, endpoints assinados e storage local | decided | A (MinIO Bitnami Legacy; 2 buckets) | `@aws-sdk/client-s3` 3.1194.0, `redis:8.2.7-alpine`, `bitnamilegacy/minio:2025.7.23-debian-12-r5`, `rustfs/rustfs:1.1.0` (fallback) |
+|     └─ Last revision: 2026-12-20 — O endpoint público de assinatura vem de variável de ambiente; nos testes dentro  | | | | | | |
 | phase-03-videos/TD-04 | phase | Backend | Código/entrada do worker e processamento FFmpeg | decided | A (mesma codebase; entrypoint worker; `spawn`) | `node:child_process` (built-in), FFmpeg/ffprobe via base-image package |
-| phase-03-videos/TD-05 | phase | Backend | Identificador e URL pública única do vídeo | decided | A (UUID canônico) | — |
+| phase-03-videos/TD-05 | phase | Backend | Identificador e URL pública única do vídeo | decided | A, revisada (UUID interno; ID curto na URL) | — |
+|     └─ Last revision: 2026-12-20 — A URL pública passa a usar um ID curto: 11 caracteres base64url gerados com `nod | | | | | | |
 | phase-03-videos/TD-06 | phase | Backend | Streaming por Range e download | decided | A (presigned GET + access policy) | AWS SDK for JavaScript v3 3.1194.0 |
-| phase-03-videos/TD-07 | phase | Backend | Estados do processamento e falhas | decided | A (estados persistidos; retry limitado) | BullMQ 5.81.6 |
+|     └─ Last revision: 2026-12-20 — Autenticação opcional: um novo decorator marca as rotas públicas que distinguem  | | | | | | |
+| phase-03-videos/TD-07 | phase | Backend | Estados do processamento e falhas | decided | A (estados persistidos; retry limitado) | BullMQ 6.9.0 |
+|     └─ Last revision: 2026-12-20 — Gatilho do reenqueue: `POST /videos/{id}/reprocess`, só para o dono, com o vídeo | | | | | | |
 | phase-03-videos/TD-08 | phase | Backend | Limpeza de multipart abandonado e rascunhos sem objeto | decided | C (abort explícito + MinIO stale cleanup + S3 lifecycle) | — |
+|     └─ Last revision: 2026-12-20 — Cancelamento: `DELETE /videos/{id}/upload`, só para o dono e com o vídeo em `dra | | | | | | |
 
 _Source files:_
 
@@ -88,9 +96,13 @@ _Source files:_
 
 ### phase-03-videos/TD-01
 
-**Recommendation:** oferece a integração NestJS mais direta e recursos de retry já alinhados ao worker separado da arquitetura; o custo de adicionar Redis ao Compose é explícito e limitado. Configurar Redis com `maxmemory-policy noeviction`: a documentação BullMQ recomenda essa política porque eviction de chaves pode corromper o estado da fila e `noeviction` é a configuração que garante o comportamento correto. A documentação consultada via Context7 veio da versão 5.81.5, um patch abaixo do candidato 5.81.6 registrado; confirmar a documentação correspondente à versão instalada ao implementar. A opção B pode ser reconsiderada se evitar um broker for prioridade operacional, depois de validar a compatibilidade das versões.
+**Recommendation:** oferece a integração NestJS mais direta e recursos de retry já alinhados ao worker separado da arquitetura; o custo de adicionar Redis ao Compose é explícito e limitado. Configurar Redis com `maxmemory-policy noeviction`: a documentação BullMQ recomenda essa política porque eviction de chaves pode corromper o estado da fila e `noeviction` é a configuração que garante o comportamento correto. A documentação consultada via Context7 na pesquisa original veio da versão 5.81.5; confirmar a documentação correspondente à versão instalada ao implementar. A opção B pode ser reconsiderada se evitar um broker for prioridade operacional, depois de validar a compatibilidade das versões.
 
-**Libraries:** `@nestjs/bullmq` 11.0.5 (candidato para Nest 11), `bullmq` 5.81.6 (candidato; versão instalada: nenhuma; documentação Context7 consultada serviu 5.81.5), imagem Redis `redis:8.2.7-alpine` (tag existente consultada; serviço Compose ainda inexistente; configurar `maxmemory-policy noeviction`).
+**Libraries:** `@nestjs/bullmq` 11.0.5 (candidato para Nest 11), `bullmq` 6.9.0 + `ioredis` 6.1.1 (revisado — ver Revision de 2026-12-20 em TD-01; candidatos; versão instalada: nenhuma), imagem Redis `redis:8.2.7-alpine` (tag existente consultada; serviço Compose ainda inexistente; configurar `maxmemory-policy noeviction`).
+
+**Revisions:**
+
+- 2026-12-20 — A fila passa a usar `bullmq` 6.9.0 (no lugar de 5.81.6, também onde TD-07 o cita), com `ioredis` 6.1.1 instalado à parte, por ser peer opcional na 6. Rationale: as `devDependencies` do `@nestjs/bullmq` 11.0.5 usam `bullmq` 6.0.9 (`npm view`), ou seja, a integração é desenvolvida com a major 6. Origem: revisão pedida pelo usuário após a verificação das versões em `library-refs.md`.
 
 ### phase-03-videos/TD-02
 
@@ -98,11 +110,22 @@ _Source files:_
 
 **Libraries:** `@aws-sdk/client-s3` 3.1194.0 e `@aws-sdk/s3-request-presigner` (v3, candidato; não instalados).
 
+**Revisions:**
+
+- 2026-12-20 — Contrato de retomada: parte fixa de 100 MiB (a última pode ser menor; ~96 partes em 10GB), URL de parte válida por 1h, `POST /videos/{id}/upload/part-urls` reemite URLs e `GET /videos/{id}/upload/parts` lista as partes já enviadas via `ListParts` (S3 é a fonte; partes não são persistidas no banco). Ambos só para o dono. Rationale: retomar sem estado extra no banco. Origem: AMB-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Divergência de tamanho no `HeadObject` da conclusão: a API apaga o objeto, o vídeo passa de `draft` a `error` com código de falha, responde 422 e não enfileira. Esse erro não é reprocessável; o dono recomeça com um novo vídeo. Rationale: sem objeto órfão no storage e falha visível ao dono. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Rate limit: as rotas de vídeo sobrepõem o limite global (10 req/60s) com `@Throttle()` de 100 req/60s. O `ThrottlerGuard` registrado como `APP_GUARD` no `AuthModule` vale para a API inteira. Rationale: proteger contra abuso sem travar upload nem reprodução. Origem: IC-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+
 ### phase-03-videos/TD-03
 
 **Recommendation:** manter MinIO conforme o enunciado e `software-arch.mermaid`, usando `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`. O pull foi confirmado pelo usuário e o mesmo RepoDigest consta na imagem local. `MINIO_DEFAULT_BUCKETS=video-originals,video-thumbnails` cria os buckets na inicialização, sem container separado de bootstrap; não definir `MINIO_SKIP_CLIENT=yes`, pois isso desabilita o cliente que cria os buckets. Configurar CORS em desenvolvimento com o comportamento padrão MinIO (origins `*`) é aceito nesta fase. Em produção, usar S3 e aplicar `BucketCORS` nos buckets com origins explícitos. A imagem é legada, sem atualizações ou suporte e pode ser removida; esse risco é aceito apenas para desenvolvimento local, já que produção usa S3. Se a imagem deixar de estar disponível, usar RustFS `rustfs/rustfs:1.1.0`. API e worker usam hostname Compose `minio`; assinaturas para o browser são geradas com o host público desde o início, pois o host faz parte da assinatura SigV4. Manter origens/headers necessários na configuração CORS de produção, incluindo exposição de `ETag` para multipart e headers de Range. Manter dados em volume Docker. Redis usa `redis:8.2.7-alpine` e `maxmemory-policy noeviction`. Para cada ambiente, manter endpoint interno para API/worker `http://minio:9000` localmente e endpoint público de assinatura para browser (por exemplo `http://localhost:9000` em desenvolvimento e hostname HTTPS público em produção). O presigner deve gerar a assinatura já com o host público; não assinar com `minio:9000` e depois trocar por `localhost:9000`, porque host integra a assinatura SigV4. A resposta da API contém a URL já assinada com endpoint público. Em desenvolvimento, aceitar o CORS padrão do MinIO (origins wildcard). Em produção S3, configurar CORS por bucket com `BucketCORS`, origins autorizadas, métodos e headers necessários e exposição de `ETag`, `Accept-Ranges`, `Content-Range` e `Content-Length`. Multipart precisa expor `ETag` para o cliente devolver `PartNumber` + `ETag` na conclusão.
 
 **Libraries:** AWS SDK for JavaScript v3 `@aws-sdk/client-s3` 3.1194.0 (candidato; não instalado); Redis `redis:8.2.7-alpine`; storage local `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20` (pull confirmado pelo usuário); alternativa `rustfs/rustfs:1.1.0`.
+
+**Revisions:**
+
+- 2026-12-20 — Testes de storage rodam contra o MinIO do Compose; não há adapter de filesystem. O guia `testing-guide-nestjs-project` foi atualizado. Rationale: multipart, URLs pré-assinadas, `HeadObject` e Range só são exercitados por um S3 real. Origem: IC-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — O endpoint público de assinatura vem de variável de ambiente; nos testes dentro do container ele é sobrescrito para `http://minio:9000` (`localhost:9000` segue como valor de desenvolvimento para o navegador). Os testes não exercitam o valor `localhost`. Rationale: dentro do container `localhost` é o próprio container; o mesmo código de assinatura é usado, sem truque de rede. Origem: IC-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-04
 
@@ -116,6 +139,10 @@ _Source files:_
 
 **Libraries:** —
 
+**Revisions:**
+
+- 2026-12-20 — A URL pública passa a usar um ID curto: 11 caracteres base64url gerados com `node:crypto`, com constraint única e nova tentativa em colisão. O UUID continua como chave interna. Nas rotas `/videos/{id}`, `{id}` é o ID curto. Rationale: `docs/project-plan.md` §4 pede URL "curta e única". Origem: IC-2 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+
 ### phase-03-videos/TD-06
 
 **Recommendation:** mantém a API no plano de emissão e deixa o tráfego volumoso no storage. GET deve aceitar Range e devolver 206/`Content-Range`; download inclui `Content-Disposition: attachment`. Só emitir URLs de mídia para status `ready`, aplicando a política de acesso abaixo e as regras de visibilidade das fases posteriores.
@@ -124,17 +151,32 @@ _Source files:_
 
 **Libraries:** AWS SDK for JavaScript v3 3.1194.0 (candidato; não instalado).
 
+**Revisions:**
+
+- 2026-12-20 — Autenticação opcional: um novo decorator marca as rotas públicas que distinguem o dono. Sem token a requisição segue anônima; token válido preenche `request.user`; token inválido ou expirado responde 401. `@Public()` mantém o comportamento atual. Rationale: uma rota por recurso, reutilizável nas próximas fases, e o 401 evita que o dono com token expirado receba um 404 confuso. Origem: DG-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+
 ### phase-03-videos/TD-07
 
 **Recommendation:** mantém os estados solicitados pelo produto e recupera erros transitórios sem reprocessamento sem fim. Como valor inicial a confirmar na implementação, usar três tentativas totais com backoff exponencial e jitter; classificar mídia inválida como falha permanente se o worker conseguir detectá-la. Registrar código/mensagem sanitizada, preservar detalhe técnico nos logs e permitir reenqueue explícito. O número de tentativas e os tempos são parâmetros recomendados, não requisitos do plano.
 
-**Libraries:** BullMQ 5.81.6 (candidato; versão instalada: nenhuma).
+**Libraries:** BullMQ 6.9.0 + `ioredis` 6.1.1 (revisado — ver Revision de 2026-12-20 em TD-01; candidatos; versão instalada: nenhuma).
+
+**Revisions:**
+
+- 2026-12-20 — Reenqueue: o worker remove o job anterior, se existir (`job.remove()`), e a API/fila adiciona de novo com o mesmo `jobId = videoId`, com as tentativas zeradas. Rationale: o BullMQ ignora `add` com `jobId` ainda existente. Origem: IC-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Formatos aceitos: MP4 (H.264, áudio AAC) e WebM (VP8/VP9/AV1, áudio Opus/Vorbis); vídeo sem áudio é aceito. O MIME declarado (`video/mp4`, `video/webm`) é validado no início do upload e container/codecs via `ffprobe` no worker. Formato fora da lista é falha permanente. Rationale: sem transcodificação, o original precisa tocar no navegador. Origem: AMB-2 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Metadados persistidos: duração, largura, altura, codec de vídeo, codec de áudio (nulo sem áudio), container e tamanho em bytes. Rationale: cobre o player e a validação de codecs com colunas tipadas. Origem: AMB-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Gatilho do reenqueue: `POST /videos/{id}/reprocess`, só para o dono, com o vídeo em `error` e o objeto presente; falhas permanentes (mídia inválida, divergência de tamanho) são recusadas. Rationale: testável por E2E e sem acesso ao servidor. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-08
 
 **Recommendation:** combinar abort explícito na API com limpeza nativa do MinIO local (`MINIO_API_STALE_UPLOADS_EXPIRY=24h`, `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL=6h`) e lifecycle `AbortIncompleteMultipartUpload` no S3 de produção. Não configurar essa regra lifecycle no MinIO, pois o servidor não a suporta. Drafts abandonados permanecem `draft`; expiração após 30 dias é melhoria futura fora do escopo desta fase.
 
 **Libraries:** —
+
+**Revisions:**
+
+- 2026-12-20 — Cancelamento: `DELETE /videos/{id}/upload`, só para o dono e com o vídeo em `draft`, aborta o multipart e remove o draft. Rationale: limpeza imediata, sem rascunho órfão. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ## Inherited Decisions Detail
 
@@ -255,7 +297,7 @@ _Excluídos: `phase-02-auth-frontend/TD-01` a `TD-07` — escopo frontend (`next
 - Database connection parameters (host, port, etc.) are sourced from a single `databaseConfig` factory — never duplicated between `AppModule` and `data-source.ts`. _(from phase 01)_
 - `TypeOrmModule.forRootAsync` is used (not `forRoot`), with `imports: [ConfigModule]`, `inject: [databaseConfig.KEY]`, `useFactory` returning options including `autoLoadEntities: true`, `synchronize: false`. _(from phase 01)_
 - JWT auth guard is registered globally via `APP_GUARD` in `AuthModule` providers — all endpoints require authentication by default; routes opt out explicitly via the `@Public()` decorator (`SetMetadata(IS_PUBLIC_KEY, true)`, checked through `Reflector`). _(from phase 02-auth, `phase-02-auth.md` SI-02.9 — Step Implementations; phase-02-auth.md has no "Conventions to Match" section, so this is sourced directly from the SI body, not the pipeline's standard convention-propagation mechanism)_
-- Rate limiting (`@nestjs/throttler`) is scoped to `AuthModule` only — `ThrottlerModule.forRoot(...)` and `ThrottlerGuard` (as `APP_GUARD`) are registered as providers inside `AuthModule`, not globally in `AppModule`; non-auth endpoints are not throttled by this setup and a new decision would be needed to extend it to video endpoints. _(from phase 02-auth, `phase-02-auth.md` SI-02.13 — Step Implementations; same caveat as above)_
+- Rate limiting (`@nestjs/throttler`, 10 req/60s) is global: `ThrottlerGuard` is registered as `APP_GUARD` inside `AuthModule`, which applies it to every route in the app. Only `AppController` uses `@SkipThrottle()`. Video routes override the limit with `@Throttle()` at 100 req/60s (phase-03-videos/TD-02, Revisions). _(corrected by `/plan-resolve 03`, IC-1; `phase-02-auth.md` SI-02.13 and phase-02-auth/TD-08 describe it as scoped to `AuthModule`)_
 - Domain services that need atomicity inject their own `Repository<Entity>` + `DataSource` and open transactions internally (e.g. `ChannelsService.createChannel` manages its own transaction); cross-service atomicity between two services' own transactions uses a compensating try/catch (one service deletes its own record on the other's failure) rather than a shared transaction manager passed between services. _(from phase 02-auth, `phase-02-auth.md` SI-02.15 — Step Implementations; same caveat as above)_
 
 ## Inherited Deferred Capabilities
@@ -285,7 +327,7 @@ _(from the `testing-guide-nestjs-project` Skill — Feature Implementation Check
 | Service with branching + DB | Unit: branch logic (mock repo) + Integration: DB contract | `artifacts/services.md` |
 | Service with DB only (no branching) | Integration: DB contract | `artifacts/services.md` |
 | Service with configured lib (JWT, cache) | Unit: real lib with test config | `artifacts/services.md` |
-| Service with side-effect dep (email, storage) | Integration: real capture service (Mailpit) or local adapter | `artifacts/services.md` |
+| Service with side-effect dep (email, storage) | Integration: real service (Mailpit, MinIO) | `artifacts/services.md` |
 | Module with configured imports | Unit: compilation test | `artifacts/modules.md` |
 | Controller | E2E only — do NOT write unit tests | `artifacts/controllers.md` |
 | DTO | E2E: one validation wiring test per endpoint | `artifacts/dtos.md` |

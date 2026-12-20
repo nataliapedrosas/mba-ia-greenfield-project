@@ -14,7 +14,7 @@ _Subprojects in scope:_
 
 > A Fase 03 entrega somente o contrato da API no backend. `next-frontend/` está fora do escopo: não haverá alteração de código, configuração ou interface frontend nesta fase.
 
-> Contexto e versões: `docs/project-plan.md` define o limite de 10GB, pré-cadastro como rascunho, extração de duração/metadados, thumbnail, URL única, streaming e download. `software-arch.mermaid` fixa API Nest.js, worker FFmpeg, PostgreSQL, storage S3/MinIO e fila TBD. No backend, `nestjs-project/package.json` declara NestJS `^11.0.1` e o lockfile instala `@nestjs/common`, `@nestjs/core` e `@nestjs/platform-express` 11.1.16. `compose.yaml` contém `nestjs-api`, `db` e `mailpit`, sem Redis, MinIO ou container worker; não há dependência de fila/S3 instalada nem módulo de vídeo existente. Candidatos pesquisados, não instalados: `@nestjs/bullmq` 11.0.5 (peer range aceita Nest 11) com BullMQ 5.81.6; `@aws-sdk/client-s3` 3.1194.0; imagem `redis:8.2.7-alpine`. O MinIO local escolhido pelo usuário é `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`; o usuário confirmou pull bem-sucedido. É uma imagem legada, sem atualizações, aceita somente para desenvolvimento local; produção usa S3. RustFS `rustfs/rustfs:1.1.0` permanece alternativa se a imagem deixar de estar disponível. FFmpeg/ffprobe serão instalados pelo pacote disponível na imagem base do worker, não se fixa FFmpeg 9.1. Fonte BullMQ foi servida pelo Context7 como v5.81.5, embora o candidato de pacote registrado seja 5.81.6. Fontes: [NestJS queues](https://docs.nestjs.com/techniques/queues), [BullMQ going to production](https://docs.bullmq.io/guide/going-to-production#max-memory-policy), [Redis official image tags](https://hub.docker.com/_/redis/tags), [Bitnami Legacy MinIO image](https://hub.docker.com/r/bitnamilegacy/minio), [Bitnami MinIO image tags](https://hub.docker.com/r/bitnamilegacy/minio/tags), [Bitnami MinIO bucket initialization scripts](https://github.com/bitnami/containers/blob/8f13e2e46dcdb6b30fcd7e143eaa21ddd9c06818/bitnami/minio/2023/debian-11/rootfs/opt/bitnami/scripts/minio/setup.sh), [MinIO stale multipart cleanup settings](https://docs.min.io/aistor/administration/object-lifecycle-management/lifecycle-rule-patterns/), [MinIO API defaults](https://github.com/minio/minio/blob/master/internal/config/api/api.go), [RustFS Docker image](https://hub.docker.com/r/rustfs/rustfs/tags).
+> Contexto e versões: `docs/project-plan.md` define o limite de 10GB, pré-cadastro como rascunho, extração de duração/metadados, thumbnail, URL única, streaming e download. `software-arch.mermaid` fixa API Nest.js, worker FFmpeg, PostgreSQL, storage S3/MinIO e fila TBD. No backend, `nestjs-project/package.json` declara NestJS `^11.0.1` e o lockfile instala `@nestjs/common`, `@nestjs/core` e `@nestjs/platform-express` 11.1.16. `compose.yaml` contém `nestjs-api`, `db` e `mailpit`, sem Redis, MinIO ou container worker; não há dependência de fila/S3 instalada nem módulo de vídeo existente. Candidatos pesquisados, não instalados: `@nestjs/bullmq` 11.0.5 (peer range aceita Nest 11) com BullMQ 6.9.0 e `ioredis` 6.1.1 (revisado — ver Revision de 2026-12-20 em TD-01); `@aws-sdk/client-s3` 3.1194.0; imagem `redis:8.2.7-alpine`. O MinIO local escolhido pelo usuário é `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`; o usuário confirmou pull bem-sucedido. É uma imagem legada, sem atualizações, aceita somente para desenvolvimento local; produção usa S3. RustFS `rustfs/rustfs:1.1.0` permanece alternativa se a imagem deixar de estar disponível. FFmpeg/ffprobe serão instalados pelo pacote disponível na imagem base do worker, não se fixa FFmpeg 9.1. Fonte BullMQ foi servida pelo Context7 como v5.81.5. Fontes: [NestJS queues](https://docs.nestjs.com/techniques/queues), [BullMQ going to production](https://docs.bullmq.io/guide/going-to-production#max-memory-policy), [Redis official image tags](https://hub.docker.com/_/redis/tags), [Bitnami Legacy MinIO image](https://hub.docker.com/r/bitnamilegacy/minio), [Bitnami MinIO image tags](https://hub.docker.com/r/bitnamilegacy/minio/tags), [Bitnami MinIO bucket initialization scripts](https://github.com/bitnami/containers/blob/8f13e2e46dcdb6b30fcd7e143eaa21ddd9c06818/bitnami/minio/2023/debian-11/rootfs/opt/bitnami/scripts/minio/setup.sh), [MinIO stale multipart cleanup settings](https://docs.min.io/aistor/administration/object-lifecycle-management/lifecycle-rule-patterns/), [MinIO API defaults](https://github.com/minio/minio/blob/master/internal/config/api/api.go), [RustFS Docker image](https://hub.docker.com/r/rustfs/rustfs/tags).
 >
 > A arquitetura fixa o contrato S3-compatível e registra MinIO local/S3 em produção. A imagem Bitnami Legacy é usada apenas no ambiente Docker local; S3 é o storage de produção. RustFS é a alternativa local se a imagem legada deixar de estar disponível. Em chamadas entre containers, usar o nome do serviço Compose; URL enviada ao navegador precisa ser alcançável por ele e não pode ser reescrita após a assinatura.
 
@@ -48,11 +48,15 @@ A API publica mensagens em um broker RabbitMQ e um consumidor separado processa 
 - **Pros:** broker dedicado com semântica de mensageria e desacoplamento entre produtor e consumidor; útil caso o sistema evolua para vários tipos de consumidores.
 - **Cons:** mais infraestrutura e configuração que a necessidade atual de uma fila de processamento de vídeo; integração exige escolhas adicionais de ack, dead-letter e reentrega.
 
-**Recommendation:** **Option A (BullMQ + Redis)** — oferece a integração NestJS mais direta e recursos de retry já alinhados ao worker separado da arquitetura; o custo de adicionar Redis ao Compose é explícito e limitado. Configurar Redis com `maxmemory-policy noeviction`: a documentação BullMQ recomenda essa política porque eviction de chaves pode corromper o estado da fila e `noeviction` é a configuração que garante o comportamento correto. A documentação consultada via Context7 veio da versão 5.81.5, um patch abaixo do candidato 5.81.6 registrado; confirmar a documentação correspondente à versão instalada ao implementar. A opção B pode ser reconsiderada se evitar um broker for prioridade operacional, depois de validar a compatibilidade das versões.
+**Recommendation:** **Option A (BullMQ + Redis)** — oferece a integração NestJS mais direta e recursos de retry já alinhados ao worker separado da arquitetura; o custo de adicionar Redis ao Compose é explícito e limitado. Configurar Redis com `maxmemory-policy noeviction`: a documentação BullMQ recomenda essa política porque eviction de chaves pode corromper o estado da fila e `noeviction` é a configuração que garante o comportamento correto. A documentação consultada via Context7 na pesquisa original veio da versão 5.81.5; confirmar a documentação correspondente à versão instalada ao implementar. A opção B pode ser reconsiderada se evitar um broker for prioridade operacional, depois de validar a compatibilidade das versões.
 
 **Decision:** A (BullMQ + Redis, com `maxmemory-policy noeviction`) — decisão do usuário em 2026-12-19.
 
-**Libraries:** `@nestjs/bullmq` 11.0.5 (candidato para Nest 11), `bullmq` 5.81.6 (candidato; versão instalada: nenhuma; documentação Context7 consultada serviu 5.81.5), imagem Redis `redis:8.2.7-alpine` (tag existente consultada; serviço Compose ainda inexistente; configurar `maxmemory-policy noeviction`).
+**Libraries:** `@nestjs/bullmq` 11.0.5 (candidato para Nest 11), `bullmq` 6.9.0 + `ioredis` 6.1.1 (revisado — ver Revision de 2026-12-20 em TD-01; candidatos; versão instalada: nenhuma), imagem Redis `redis:8.2.7-alpine` (tag existente consultada; serviço Compose ainda inexistente; configurar `maxmemory-policy noeviction`).
+
+**Revisions:**
+
+- 2026-12-20 — A fila passa a usar `bullmq` 6.9.0 (no lugar de 5.81.6, também onde TD-07 o cita), com `ioredis` 6.1.1 instalado à parte, por ser peer opcional na 6. Rationale: as `devDependencies` do `@nestjs/bullmq` 11.0.5 usam `bullmq` 6.0.9 (`npm view`), ou seja, a integração é desenvolvida com a major 6. Origem: revisão pedida pelo usuário após a verificação das versões em `library-refs.md`.
 
 ---
 
@@ -89,6 +93,12 @@ O cliente envia blocos resumíveis a um serviço tus que persiste offset e estad
 **Decision:** A (multipart direto ao storage com URLs pré-assinadas por parte; validação do tamanho declarado e do objeto concluído; conclusão idempotente com `jobId = videoId`) — decisão do usuário em 2026-12-19.
 
 **Libraries:** `@aws-sdk/client-s3` 3.1194.0 e `@aws-sdk/s3-request-presigner` (v3, candidato; não instalados).
+
+**Revisions:**
+
+- 2026-12-20 — Contrato de retomada: parte fixa de 100 MiB (a última pode ser menor; ~96 partes em 10GB), URL de parte válida por 1h, `POST /videos/{id}/upload/part-urls` reemite URLs e `GET /videos/{id}/upload/parts` lista as partes já enviadas via `ListParts` (S3 é a fonte; partes não são persistidas no banco). Ambos só para o dono. Rationale: retomar sem estado extra no banco. Origem: AMB-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Divergência de tamanho no `HeadObject` da conclusão: a API apaga o objeto, o vídeo passa de `draft` a `error` com código de falha, responde 422 e não enfileira. Esse erro não é reprocessável; o dono recomeça com um novo vídeo. Rationale: sem objeto órfão no storage e falha visível ao dono. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Rate limit: as rotas de vídeo sobrepõem o limite global (10 req/60s) com `@Throttle()` de 100 req/60s. O `ThrottlerGuard` registrado como `APP_GUARD` no `AuthModule` vale para a API inteira. Rationale: proteger contra abuso sem travar upload nem reprodução. Origem: IC-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -127,6 +137,11 @@ Para cada ambiente, manter endpoint interno para API/worker `http://minio:9000` 
 **Decision:** A (dois buckets privados no MinIO Bitnami Legacy `2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`; buckets criados via `MINIO_DEFAULT_BUCKETS`; CORS padrão aceito apenas em desenvolvimento; S3 com `BucketCORS` em produção; RustFS como fallback) — decisão do usuário em 2026-12-19.
 
 **Libraries:** AWS SDK for JavaScript v3 `@aws-sdk/client-s3` 3.1194.0 (candidato; não instalado); Redis `redis:8.2.7-alpine`; storage local `bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20` (pull confirmado pelo usuário); alternativa `rustfs/rustfs:1.1.0`.
+
+**Revisions:**
+
+- 2026-12-20 — Testes de storage rodam contra o MinIO do Compose; não há adapter de filesystem. O guia `testing-guide-nestjs-project` foi atualizado. Rationale: multipart, URLs pré-assinadas, `HeadObject` e Range só são exercitados por um S3 real. Origem: IC-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — O endpoint público de assinatura vem de variável de ambiente; nos testes dentro do container ele é sobrescrito para `http://minio:9000` (`localhost:9000` segue como valor de desenvolvimento para o navegador). Os testes não exercitam o valor `localhost`. Rationale: dentro do container `localhost` é o próprio container; o mesmo código de assinatura é usado, sem truque de rede. Origem: IC-5 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -202,7 +217,11 @@ Normalizar título em slug e anexar sufixo aleatório ou sequencial quando houve
 
 **Recommendation:** **Option A (UUID como identidade canônica)** — garante unicidade sem acoplar rota a título e escala entre instâncias sem coordenação; um UUID não substitui checagens de autorização/status. Slug legível pode ser adicionado depois como informação não canônica, se necessário.
 
-**Decision:** A (UUID como identificador canônico da URL do vídeo) — decisão do usuário em 2026-12-19.
+**Decision:** A, revisada em 2026-12-20 (UUID como chave interna; a URL pública usa um ID curto de 11 caracteres — ver Revisions) — decisão do usuário em 2026-12-19.
+
+**Revisions:**
+
+- 2026-12-20 — A URL pública passa a usar um ID curto: 11 caracteres base64url gerados com `node:crypto`, com constraint única e nova tentativa em colisão. O UUID continua como chave interna. Nas rotas `/videos/{id}`, `{id}` é o ID curto. Rationale: `docs/project-plan.md` §4 pede URL "curta e única". Origem: IC-2 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -235,6 +254,10 @@ O cliente chama uma rota API que valida acesso, solicita ao storage o intervalo 
 **Decision:** URLs GET pré-assinadas com Range/206 e download direto do storage, sujeitas à política de acesso definida pelo usuário em 2026-12-19: dono autenticado do canal consulta metadados em qualquer status (`draft`, `processing`, `ready`, `error`), mas streaming/download somente em `ready`; demais usuários, autenticados ou anônimos, acessam apenas vídeos `ready`, recebendo 404 nos demais status. Download segue a mesma regra do streaming. Visibilidade público/unlisted fica para as Fases 04/05.
 
 **Libraries:** AWS SDK for JavaScript v3 3.1194.0 (candidato; não instalado).
+
+**Revisions:**
+
+- 2026-12-20 — Autenticação opcional: um novo decorator marca as rotas públicas que distinguem o dono. Sem token a requisição segue anônima; token válido preenche `request.user`; token inválido ou expirado responde 401. `@Public()` mantém o comportamento atual. Rationale: uma rota por recurso, reutilizável nas próximas fases, e o 401 evita que o dono com token expirado receba um 404 confuso. Origem: DG-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -270,7 +293,14 @@ Qualquer erro da fila muda o vídeo imediatamente para `error`; não há retry a
 
 **Decision:** A (estados persistidos `draft → processing → ready | error`, retry limitado com backoff e registro sanitizado da falha) — decisão do usuário em 2026-12-19.
 
-**Libraries:** BullMQ 5.81.6 (candidato; versão instalada: nenhuma).
+**Libraries:** BullMQ 6.9.0 + `ioredis` 6.1.1 (revisado — ver Revision de 2026-12-20 em TD-01; candidatos; versão instalada: nenhuma).
+
+**Revisions:**
+
+- 2026-12-20 — Reenqueue: o worker remove o job anterior, se existir (`job.remove()`), e a API/fila adiciona de novo com o mesmo `jobId = videoId`, com as tentativas zeradas. Rationale: o BullMQ ignora `add` com `jobId` ainda existente. Origem: IC-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Formatos aceitos: MP4 (H.264, áudio AAC) e WebM (VP8/VP9/AV1, áudio Opus/Vorbis); vídeo sem áudio é aceito. O MIME declarado (`video/mp4`, `video/webm`) é validado no início do upload e container/codecs via `ffprobe` no worker. Formato fora da lista é falha permanente. Rationale: sem transcodificação, o original precisa tocar no navegador. Origem: AMB-2 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Metadados persistidos: duração, largura, altura, codec de vídeo, codec de áudio (nulo sem áudio), container e tamanho em bytes. Rationale: cobre o player e a validação de codecs com colunas tipadas. Origem: AMB-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Gatilho do reenqueue: `POST /videos/{id}/reprocess`, só para o dono, com o vídeo em `error` e o objeto presente; falhas permanentes (mídia inválida, divergência de tamanho) são recusadas. Rationale: testável por E2E e sem acesso ao servidor. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -305,6 +335,10 @@ A API chama `AbortMultipartUpload` em cancelamentos conhecidos. Como backstop pa
 **Recommendation:** **Option C** — combinar abort explícito na API com limpeza nativa do MinIO local (`MINIO_API_STALE_UPLOADS_EXPIRY=24h`, `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL=6h`) e lifecycle `AbortIncompleteMultipartUpload` no S3 de produção. Não configurar essa regra lifecycle no MinIO, pois o servidor não a suporta. Drafts abandonados permanecem `draft`; expiração após 30 dias é melhoria futura fora do escopo desta fase. O valor de 24h é configuração inicial, não requisito do plano. [MinIO cleanup de multipart](https://docs.min.io/aistor/administration/object-lifecycle-management/lifecycle-rule-patterns/), [MinIO defaults e variáveis](https://github.com/minio/minio/blob/master/internal/config/api/api.go), [Bitnami Legacy MinIO](https://hub.docker.com/r/bitnamilegacy/minio).
 
 **Decision:** C (abort explícito pela API + limpeza nativa stale do MinIO local com expiry `24h` e intervalo `6h` + lifecycle `AbortIncompleteMultipartUpload` no S3 de produção; drafts abandonados permanecem `draft`, e expiração após 30 dias fica como melhoria futura fora do escopo) — decisão do usuário em 2026-12-19.
+
+**Revisions:**
+
+- 2026-12-20 — Cancelamento: `DELETE /videos/{id}/upload`, só para o dono e com o vídeo em `draft`, aborta o multipart e remove o draft. Rationale: limpeza imediata, sem rascunho órfão. Origem: AMB-4 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
