@@ -2,11 +2,22 @@
 kind: phase
 name: phase-03-videos
 status: dirty
-issue_count: 0
+issue_count: 3
 sources_mtime:
-  docs/phases/phase-03-videos/context.md: "2026-12-19T16:50:23-04:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T12:41:45-04:00"
+  docs/phases/phase-03-videos/context.md: "2026-12-20T12:43:54-04:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T12:42:52-04:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T12:43:28-04:00"
+  docs/project-plan.md: "2026-12-17T08:36:51-04:00"
 issues:
+  - id: IC-6
+    status: open
+    summary: "TD-07: worker remove o job no reenqueue, mas o gatilho é a API"
+  - id: AMB-5
+    status: open
+    summary: "Retomada e cancelamento após o multipart expirar não definidos"
+  - id: AMB-6
+    status: open
+    summary: "{uploadId} da chave do objeto não é conhecido antes de criar o multipart"
   - id: IC-1
     status: resolved
     summary: "Rate limit não é restrito ao AuthModule: ThrottlerGuard é global no código"
@@ -56,11 +67,12 @@ advisories: []
 
 ### Inconsistencies
 
-_None._
+- **IC-6** — A Revision de TD-07 sobre o reenqueue diz que "o worker remove o job anterior, se existir (`job.remove()`), e a API/fila adiciona de novo com o mesmo `jobId = videoId`". A Revision seguinte define o gatilho como `POST /videos/{id}/reprocess`, um endpoint da API, e não há no contexto nenhum caminho pelo qual o worker saiba do pedido. O `library-refs.md` (bullmq, "Reprocess") mostra `getJob` + `remove` + `add` como uma sequência única. Escolha explícita: (a) a API remove o job anterior e adiciona o novo no próprio endpoint; (b) manter a remoção no worker e definir quando e como ela acontece antes do `add`.
 
 ### Ambiguities
 
-_None._
+- **AMB-5** — TD-08 faz o MinIO (24h) e o S3 (lifecycle) abortarem multiparts parados, e o draft continua `draft`. As Revisions de TD-02 (`POST /videos/{id}/upload/part-urls`, `GET /videos/{id}/upload/parts`, conclusão) e de TD-08 (`DELETE /videos/{id}/upload`) não dizem o que a API faz quando o multipart desse draft já não existe no storage. Escolha explícita: definir a resposta de cada rota nesse caso, se o `DELETE` ainda remove o draft, e como o dono recomeça.
+- **AMB-6** — TD-03 (Option A, decidida) usa a chave `videos/{videoId}/{uploadId}/source`. No S3, o `UploadId` só é devolvido por `CreateMultipartUpload`, que já exige a chave. Não está definido o que é `{uploadId}` nessa chave, e o `context.md` não carrega o formato das chaves para o `/plan-build`. Pendência anterior às resoluções, não apontada na primeira rodada. Escolha explícita: (a) `{uploadId}` é um identificador gerado pela aplicação, distinto do `UploadId` do S3; (b) retirar o segmento da chave. Registrar o formato escolhido no `context.md`.
 
 ### Missing Decisions
 
