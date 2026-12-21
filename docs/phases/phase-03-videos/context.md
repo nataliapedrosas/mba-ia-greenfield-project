@@ -3,14 +3,14 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-17T08:36:51-04:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T20:55:38-04:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T21:09:47-04:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth-frontend/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/phase-02-auth.md: "2026-12-17T08:57:04-04:00"
   .claude/skills/testing-guide-nestjs-project/SKILL.md: "2026-12-20T11:56:26-04:00"
-  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T21:02:23-04:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T21:10:10-04:00"
 ---
 
 # phase-03-videos — Context
@@ -61,8 +61,8 @@ sources_mtime:
 |-----|--------|-------|-------|--------|----------|-----------|
 | phase-03-videos/TD-01 | phase | Backend | Tecnologia da fila de processamento | decided | A (BullMQ + Redis) | `@nestjs/bullmq` 11.0.5, `bullmq` 6.9.0, `ioredis` 6.1.1, `redis:8.2.7-alpine` |
 |     └─ Last revision: 2026-12-20 — A fila passa a usar `bullmq` 6.9.0, com `ioredis` 6.1.1 instalado à parte | | | | | | |
-| phase-03-videos/TD-02 | phase | Backend | Protocolo de upload grande e pré-cadastro do rascunho | decided | A (multipart direto; URLs pré-assinadas) | `@aws-sdk/client-s3` 3.1194.0, `@aws-sdk/s3-request-presigner` |
-|     └─ Last revision: 2026-12-20 — Lista de partes recusada na conclusão (422 `INVALID_UPLOAD_PARTS`); antes: limite do título, corpos de retomada, rate limit | | | | | | |
+| phase-03-videos/TD-02 | phase | Backend | Protocolo de upload grande e pré-cadastro do rascunho | decided | A (multipart direto; URLs pré-assinadas) | `@aws-sdk/client-s3` 3.1194.0, `@aws-sdk/s3-request-presigner` 3.1194.0 |
+|     └─ Last revision: 2026-12-20 — Versão do `@aws-sdk/s3-request-presigner` (3.1194.0); antes: limites do corpo da conclusão (`parts` 1 a 96), ordem completa da conclusão (410 só com multipart e objeto ausentes) e lista de partes recusada (422 `INVALID_UPLOAD_PARTS`) | | | | | | |
 | phase-03-videos/TD-03 | phase | Backend | Buckets, endpoints assinados e storage local | decided | A (MinIO Bitnami Legacy; 2 buckets) | `@aws-sdk/client-s3` 3.1194.0, `redis:8.2.7-alpine`, `bitnamilegacy/minio:2025.7.23-debian-12-r5`, `rustfs/rustfs:1.1.0` (fallback) |
 |     └─ Last revision: 2026-12-20 — Chave do original passa a ser `videos/{videoId}/source` | | | | | | |
 | phase-03-videos/TD-04 | phase | Backend | Código/entrada do worker e processamento FFmpeg | decided | A (mesma codebase; entrypoint worker; `spawn`) | `node:child_process` (built-in), FFmpeg/ffprobe via base-image package |
@@ -109,7 +109,7 @@ _Source files:_
 
 **Recommendation:** satisfaz a restrição de não transportar o arquivo pela API e permite retomar apenas partes falhas. No início, a API valida o tamanho declarado (positivo e até 10.000.000.000 bytes, interpretação decimal recomendada para "10GB") antes de criar o rascunho e o multipart. Na conclusão, completa o multipart, faz `HeadObject` e compara o tamanho real com o declarado e o limite antes de enfileirar. A conclusão é idempotente: usa `jobId = videoId`; repetição retorna o estado existente e não cria outro job. A documentação AWS confirma multipart com partes independentes e URLs pré-assinadas sem credenciais do cliente; AWS SDK v3 3.1194.0 é o candidato consultado, não dependência existente.
 
-**Libraries:** `@aws-sdk/client-s3` 3.1194.0 e `@aws-sdk/s3-request-presigner` (v3, candidato; não instalados).
+**Libraries:** `@aws-sdk/client-s3` 3.1194.0 e `@aws-sdk/s3-request-presigner` 3.1194.0 (revisado — ver Revision de 2026-12-20 em TD-02; candidatos; não instalados).
 
 **Revisions:**
 
@@ -127,6 +127,9 @@ _Source files:_
 - 2026-12-20 — Rate limit em todo o controller: o `@Throttle()` de 100 req/60s é aplicado no nível da classe do controller de vídeos e vale para todas as suas rotas (início, conclusão, `part-urls`, `parts`, cancelamento, `reprocess`, recurso do vídeo, streaming e download), sem exceção por rota; não há `@SkipThrottle()` nelas. Complementa a Revision de rate limit. Rationale: uma regra única e verificável por rota. Origem: autoverificação do `/plan-resolve 03` (AMB-8, `validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Limite do título: `title` passa a ter no máximo 100 caracteres e a coluna `title` passa a `varchar(100)` (substitui os 50 da Revision de título). É decisão do usuário, com referência no limite usado por plataformas de vídeo, e não segue o padrão `varchar(50)` de `name`/`nickname` do canal (`channels/entities/channel.entity.ts`). O restante da Revision de título (obrigatório, aparado, não vazio, 400 pelo `ValidationPipe`, presente nas respostas do vídeo) não muda. Rationale: 50 caracteres é curto para um título de vídeo. Origem: autoverificação do `/plan-resolve 03` (AMB-8, `validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Lista de partes recusada na conclusão: se o S3 recusar o `CompleteMultipartUpload` por causa da lista de partes (`InvalidPart`, `InvalidPartOrder` ou `EntityTooSmall`; nomes dos erros a confirmar na implementação), `POST /videos/{id}/upload/complete` responde 422 `INVALID_UPLOAD_PARTS` (`InvalidUploadPartsException extends DomainException`, status 422). O vídeo continua `draft` e o multipart não é abortado, para o cliente corrigir a lista e repetir; nenhum `failure_code` é gravado (o catálogo de TD-07 não muda). Erros de formato do corpo (`parts` ausente, `partNumber` ou `etag` inválidos) continuam 400 pelo `ValidationPipe`. Ordem da conclusão: dono (404), vídeo fora de `draft` (estado existente, 202), multipart expirado (410 `UPLOAD_EXPIRED`), `CompleteMultipartUpload` (422 `INVALID_UPLOAD_PARTS`), `HeadObject` (422 `UPLOAD_SIZE_MISMATCH` ou enfileiramento). Rationale: distinguir lista de partes corrigível (`INVALID_UPLOAD_PARTS`) de divergência de tamanho, que é terminal. Origem: autoverificação do `/plan-resolve 03` (AMB-8, `validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Ordem completa da conclusão, com a retomada após queda entre o S3 e o banco (substitui a "Ordem da conclusão" da Revision de lista de partes recusada): `POST /videos/{id}/upload/complete` checa, nesta ordem: (1) dono, 404 para os demais (TD-06); (2) vídeo fora de `draft`, 202 com o estado existente; (3) multipart inexistente (`NoSuchUpload`): `HeadObject`, com objeto presente seguindo para (5) e objeto ausente respondendo 410 `UPLOAD_EXPIRED`; (4) multipart existente: `CompleteMultipartUpload`, com 422 `INVALID_UPLOAD_PARTS` se o S3 recusar a lista de partes (Revision de lista de partes recusada); (5) `HeadObject` com a checagem de tamanho, 422 `UPLOAD_SIZE_MISMATCH` na divergência (Revision de divergência de tamanho); (6) enfileiramento, 202 com `status` `processing`. O 410 só vale, portanto, com multipart e objeto ausentes; no caminho (3) com objeto presente a lista `parts` não é usada. Preserva a conclusão idempotente e consolida a Revision de multipart expirado, que já previa o `HeadObject` para o draft sem multipart. Rationale: o `CompleteMultipartUpload` teve sucesso no S3, a API caiu antes de gravar `processing` e o dono repete a conclusão: o vídeo segue `draft`, o `UploadId` não existe mais e o objeto está presente; sem o `HeadObject` antes do 410, o dono só conseguiria cancelar um upload já completo. Origem: IC-9 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Limites do corpo de `POST /videos/{id}/upload/complete`: `parts` com 1 a 96 itens, e `partNumber` inteiro de 1 a 96 sem repetição entre os itens, como em `part-urls` (96 é `ceil(10.000.000.000 / 104.857.600)`). O DTO é validado pelo `ValidationPipe` global, com 400 no formato do `ValidationExceptionFilter`, antes de qualquer checagem da ordem da conclusão. Os demais erros de formato (`etag` inválido) seguem 400, como na Revision de lista de partes recusada. Rationale: limites explícitos para o `/plan-build` e para o teste E2E, sem depender do S3 para recusar uma lista fora da faixa. Origem: ADV-3 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Versão do presigner: `@aws-sdk/s3-request-presigner` 3.1194.0, a mesma de `@aws-sdk/client-s3` (versão fixada em `library-refs.md`; candidato, não instalado). Rationale: as duas bibliotecas do AWS SDK v3 ficam na mesma versão, e o TD-02 e o Decisions Index deixam de citar o presigner sem versão. Origem: ADV-1 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ### phase-03-videos/TD-03
 
