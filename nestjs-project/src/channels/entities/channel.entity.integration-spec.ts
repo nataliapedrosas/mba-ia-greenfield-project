@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DataSource, Repository } from 'typeorm';
 import { RefreshToken } from '../../auth/entities/refresh-token.entity';
 import { VerificationToken } from '../../auth/entities/verification-token.entity';
@@ -7,8 +8,9 @@ import {
 } from '../../test/create-test-data-source';
 import { User } from '../../users/entities/user.entity';
 import { Channel } from './channel.entity';
+import { Video } from '../../videos/entities/video.entity';
 
-const ALL_ENTITIES = [User, Channel, RefreshToken, VerificationToken];
+const ALL_ENTITIES = [User, Channel, RefreshToken, VerificationToken, Video];
 
 describe('Channel entity (integration)', () => {
   let dataSource: DataSource;
@@ -130,5 +132,36 @@ describe('Channel entity (integration)', () => {
     });
 
     expect(found?.user.email).toBe(user.email);
+  });
+
+  it('should load the videos of the channel through the inverse relation', async () => {
+    const user = await createUser();
+    const channel = await channelRepository.save(
+      channelRepository.create({
+        name: 'With videos',
+        nickname: 'withvideos',
+        user_id: user.id,
+      }),
+    );
+    await dataSource.getRepository(Video).save(
+      ['aaaaaaaaaaa', 'bbbbbbbbbbb'].map((public_id) => ({
+        id: randomUUID(),
+        public_id,
+        channel_id: channel.id,
+        title: public_id,
+        upload_id: 'upload',
+        declared_size_bytes: 1,
+      })),
+    );
+
+    const loaded = await channelRepository.findOneOrFail({
+      where: { id: channel.id },
+      relations: { videos: true },
+    });
+
+    expect(loaded.videos.map((v) => v.public_id).sort()).toEqual([
+      'aaaaaaaaaaa',
+      'bbbbbbbbbbb',
+    ]);
   });
 });

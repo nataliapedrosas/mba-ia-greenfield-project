@@ -48,3 +48,57 @@ export class TokenReuseDetectedException extends DomainException {
     );
   }
 }
+
+export class VideoNotFoundException extends DomainException {
+  constructor() {
+    super('VIDEO_NOT_FOUND', 404, 'Video not found');
+  }
+}
+
+export class InvalidVideoStatusException extends DomainException {
+  constructor() {
+    super(
+      'INVALID_VIDEO_STATUS',
+      409,
+      'Video status does not allow this operation',
+    );
+  }
+}
+
+export class UploadExpiredException extends DomainException {
+  constructor() {
+    super('UPLOAD_EXPIRED', 410, 'Upload has expired');
+  }
+}
+
+export class UploadSizeMismatchException extends DomainException {
+  constructor() {
+    super(
+      'UPLOAD_SIZE_MISMATCH',
+      422,
+      'Uploaded file size does not match the declared size',
+    );
+  }
+}
+
+export class InvalidUploadPartsException extends DomainException {
+  constructor() {
+    super('INVALID_UPLOAD_PARTS', 422, 'Uploaded parts list was rejected');
+  }
+}
+
+export class VideoNotReprocessableException extends DomainException {
+  constructor() {
+    super('VIDEO_NOT_REPROCESSABLE', 422, 'Video cannot be reprocessed');
+  }
+}
+
+export class VideoJobLockedException extends DomainException {
+  constructor() {
+    super(
+      'VIDEO_JOB_LOCKED',
+      409,
+      'Processing job is still locked, try again later',
+    );
+  }
+}

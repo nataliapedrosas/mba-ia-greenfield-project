@@ -15,6 +15,7 @@ import storageConfig from './config/storage.config';
 import swaggerConfig from './config/swagger.config';
 import { envValidationSchema } from './config/env.validation';
 import { VideoQueueModule } from './videos/video-queue.module';
+import { VideosModule } from './videos/videos.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { VideoQueueModule } from './videos/video-queue.module';
     BullModule.forRootAsync(bullRootOptions),
     AuthModule,
     VideoQueueModule,
+    VideosModule,
   ],
   controllers: [AppController],
   providers: [AppService],

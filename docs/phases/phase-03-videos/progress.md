@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 5/16 completed
+**SIs:** 6/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -51,9 +51,18 @@
   - A aplicação agora abre conexão com o Redis no bootstrap.
 
 ### SI-03.6 — Início do Upload e Pré-cadastro do Rascunho
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 17 unitários (public-id.util, pg-errors.util, videos.service), 43 na rodada de integração/módulo (videos.service.integration-spec, videos.module.spec, suítes de channels) e 19/19 no E2E `videos-upload.e2e-spec.ts`; suíte completa 202/202 (npm test) e 71/71 (npm run test:e2e); tsc e lint sem erro
+- **Observations:**
+  - Pendência da rule `nestjs-entities` resolvida (aberta no SI-03.3): `Channel` agora tem `@OneToMany(() => Video, (video) => video.channel)` e `Video.channel` aponta para `channel.videos`. Sem mudança de schema (lado inverso), sem migration; coberto por teste de integração em `channel.entity.integration-spec.ts`. Consequência: toda lista de entidades de teste que inclui `Channel` passou a incluir `Video` (10 specs ajustados).
+  - Além do previsto no plano: `videos.constants.ts`, `dto/create-video-response.dto.ts` (response DTO com `@ApiProperty`), `src/common/database/pg-errors.util.ts` (+ spec) com a detecção de violação de unicidade por coluna. `ChannelsService` mantém sua cópia privada da mesma função; unificar fica como tarefa à parte (fora do escopo).
+  - `VideosModule` importa `StorageModule`, `VideoQueueModule`, `ChannelsModule` e `ConfigModule.forFeature(storageConfig)`; a fila ainda não é usada pelo `VideosService` (entra no SI-03.8). `VideoQueueModule` segue também em `AppModule`.
+  - `startUpload` sem canal para o usuário lança `Error` simples (500): o catálogo de erros não prevê o caso e todo usuário recebe canal no registro.
+  - Falha do `abortMultipartUpload` na compensação é só logada, para não esconder o erro original do insert; a nova tentativa de `public_id` tem limite de 5 tentativas.
+  - As sete exceções do Error Catalog foram adicionadas a `domain.exception.ts`; nenhuma é lançada ainda neste SI (as rotas que as usam são dos SI-03.7 em diante); `VIDEO_JOB_LOCKED` converte o `VideoJobLockedError` do SI-03.5 no SI-03.12.
+  - O E2E cobre também o 429 na 101ª requisição (além da 11ª ainda atendida, exigida pelo plano).
+  - A suíte completa chegou a ser interrompida uma vez pelo sistema por pouca memória (processo morto, não falha de teste); foi refeita sem sobreposição. `npm run lint` roda com `--fix` e terminou depois do `tsc`; a verificação final do `tsc` precede essa passagem do lint.
+  - `nestjs-worker` não reiniciado: nada que o worker usa foi alterado (`bull.config`, `queue.config`, constantes da fila).
 
 ### SI-03.7 — Retomada do Upload
 - **Status:** pending

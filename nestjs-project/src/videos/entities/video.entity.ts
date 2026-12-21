@@ -81,7 +81,7 @@ export class Video {
   @UpdateDateColumn()
   updated_at: Date;
 
-  @ManyToOne(() => Channel, { nullable: false })
+  @ManyToOne(() => Channel, (channel) => channel.videos, { nullable: false })
   @JoinColumn({ name: 'channel_id' })
   channel: Channel;
 }
