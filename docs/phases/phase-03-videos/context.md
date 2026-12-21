@@ -10,7 +10,7 @@ sources_mtime:
   docs/phases/phase-02-auth-frontend/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/phase-02-auth.md: "2026-12-17T08:57:04-04:00"
   .claude/skills/testing-guide-nestjs-project/SKILL.md: "2026-12-20T11:56:26-04:00"
-  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T20:30:15-04:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T21:02:23-04:00"
 ---
 
 # phase-03-videos — Context
