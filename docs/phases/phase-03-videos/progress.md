@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 1/16 completed
+**SIs:** 2/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -13,9 +13,13 @@
   - `npm install` reportou 106 vulnerabilidades (4 críticas), sem comparação com o estado anterior; `npm audit fix` não foi executado.
 
 ### SI-03.2 — Infra: Redis, MinIO, Worker e FFmpeg no Docker
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 1/1 passing (worker.module.spec.ts); suíte completa 148/148 (npm test) e 52/52 (npm run test:e2e); tsc, lint e build sem erro
+- **Observations:**
+  - FFmpeg/ffprobe instalados: 5.1.9-0+deb12u1 (registrado no log de build).
+  - Sem desvio das ações técnicas. Detalhe não especificado no plano: `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD` vêm de `STORAGE_ACCESS_KEY`/`STORAGE_SECRET_KEY` do `.env` (mesmos defaults do `.env.example`); o Redis não publica porta no host.
+  - O worker leva cerca de 3 min entre o start do container e o log de conexão com o Redis (`ts-node` sobre o bind mount no Windows; causa provável, não medida). Nesse intervalo o container aparece como `Up` sem estar pronto.
+  - `start:worker` (`node dist/worker`): o build gera `dist/worker.js`, mas o script não foi executado.
 
 ### SI-03.3 — Video Entity e Migration
 - **Status:** pending
