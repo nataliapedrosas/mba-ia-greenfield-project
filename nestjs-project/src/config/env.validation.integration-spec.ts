@@ -1,6 +1,14 @@
 import { envValidationSchema } from './env.validation';
 interface ValidatedEnv {
   SWAGGER_ENABLED: string;
+  STORAGE_ENDPOINT: string;
+  STORAGE_PUBLIC_ENDPOINT: string;
+  STORAGE_REGION: string;
+  STORAGE_BUCKET_ORIGINALS: string;
+  STORAGE_BUCKET_THUMBNAILS: string;
+  REDIS_HOST: string;
+  REDIS_PORT: number;
+  QUEUE_PREFIX: string;
 }
 
 interface EnvValidationResult {
@@ -14,6 +22,8 @@ const requiredEnv = {
   DB_NAME: 'db',
   JWT_SECRET: 'secret',
   JWT_REFRESH_SECRET: 'refresh-secret',
+  STORAGE_ACCESS_KEY: 'access-key',
+  STORAGE_SECRET_KEY: 'secret-key',
 };
 
 const validate = (env: Record<string, string>): EnvValidationResult =>
@@ -43,5 +53,38 @@ describe('envValidationSchema — SWAGGER_ENABLED', () => {
     const { value, error } = validate({});
     expect(error).toBeUndefined();
     expect(value.SWAGGER_ENABLED).toBe('false');
+  });
+});
+
+describe('envValidationSchema — storage and queue', () => {
+  it.each(['STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY'])(
+    'should require %s',
+    (key) => {
+      const env: Record<string, string> = { ...requiredEnv };
+      delete env[key];
+
+      const { error } = envValidationSchema.validate(env, {
+        allowUnknown: true,
+        abortEarly: false,
+      });
+
+      expect(error?.message).toContain(key);
+    },
+  );
+
+  it('should default to the minio and redis Compose services', () => {
+    const { value, error } = validate({});
+
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      STORAGE_ENDPOINT: 'http://minio:9000',
+      STORAGE_PUBLIC_ENDPOINT: 'http://localhost:9000',
+      STORAGE_REGION: 'us-east-1',
+      STORAGE_BUCKET_ORIGINALS: 'video-originals',
+      STORAGE_BUCKET_THUMBNAILS: 'video-thumbnails',
+      REDIS_HOST: 'redis',
+      REDIS_PORT: 6379,
+      QUEUE_PREFIX: 'bull',
+    });
   });
 });
