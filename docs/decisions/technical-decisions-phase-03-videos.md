@@ -364,6 +364,7 @@ A API chama `AbortMultipartUpload` em cancelamentos conhecidos. Como backstop pa
 - 2026-12-20 — Pré-condição de status do cancelamento: `DELETE /videos/{id}/upload` com o vídeo fora de `draft` responde 409 `INVALID_VIDEO_STATUS` (a exceção definida em TD-02), depois da checagem de dono (404 para os demais). Rationale: define o erro que a Revision de cancelamento deixava implícito e alinha as quatro rotas de upload. Origem: AMB-7 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Sucesso do cancelamento: `DELETE /videos/{id}/upload` responde 204 sem corpo. Rationale: remoção sem recurso a devolver. Lacuna L4. Origem: AMB-8 (`validation.md`), a lacuna L4 da autoverificação do `/plan-resolve 03`, decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Limitação conhecida, fora do escopo da Fase 03: um vídeo em `error` não tem rota de remoção, pois `DELETE /videos/{id}/upload` só aceita `draft`. O dono de uma falha permanente cria um novo vídeo, e o registro em `error` permanece. `docs/project-plan.md` não atribui a exclusão de vídeos a nenhuma fase: a Fase 04 trata de edição, visibilidade, rascunho → publicação e painel, e as Fases 05 a 07 não a citam. Fica registrada como pendência de planejamento, sem fase definida. Rationale: não criar rota de exclusão sem decisão de produto. Origem: AMB-8 (`validation.md`), lacuna L6 da autoverificação do `/plan-resolve 03`, decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Cancelamento de draft sem multipart, mas com o objeto presente: `DELETE /videos/{id}/upload` apaga também o objeto `videos/{videoId}/source` (`DeleteObject` no bucket `video-originals`) antes de remover o draft, e segue respondendo 204. A chamada é idempotente, então o objeto ausente não é erro. Rationale: sem objeto órfão no storage, coerente com a divergência de tamanho em TD-02, que também apaga o objeto. Origem: AMB-9 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ---
 
@@ -382,6 +383,8 @@ A API chama `AbortMultipartUpload` em cancelamentos conhecidos. Como backstop pa
 
 ## Open Questions
 
-Nenhuma questão em aberto registrada. A expiração de drafts abandonados após 30 dias fica anotada como melhoria futura fora do escopo desta fase.
+- Remoção de vídeo em `error` (limitação registrada em TD-08): não há rota de remoção, pois `DELETE /videos/{id}/upload` só aceita `draft`, e `docs/project-plan.md` não atribui a exclusão de vídeos a nenhuma fase. Pendência de planejamento, sem fase definida, fora do escopo da Fase 03.
+
+A expiração de drafts abandonados após 30 dias fica anotada como melhoria futura fora do escopo desta fase.
 
 

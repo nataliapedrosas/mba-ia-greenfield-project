@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-17T08:36:51-04:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T20:30:15-04:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T20:55:38-04:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-17T08:57:04-04:00"
   docs/phases/phase-02-auth/context.md: "2026-12-17T08:57:04-04:00"
@@ -67,13 +67,13 @@ sources_mtime:
 |     └─ Last revision: 2026-12-20 — Chave do original passa a ser `videos/{videoId}/source` | | | | | | |
 | phase-03-videos/TD-04 | phase | Backend | Código/entrada do worker e processamento FFmpeg | decided | A (mesma codebase; entrypoint worker; `spawn`) | `node:child_process` (built-in), FFmpeg/ffprobe via base-image package |
 | phase-03-videos/TD-05 | phase | Backend | Identificador e URL pública única do vídeo | decided | A, revisada (UUID interno; ID curto na URL) | — |
-|     └─ Last revision: 2026-12-20 — A URL pública passa a usar um ID curto: 11 caracteres base64url gerados com `nod | | | | | | |
+|     └─ Last revision: 2026-12-20 — A URL pública passa a usar um ID curto de 11 caracteres base64url, gerado com `node:crypto`, com constraint única e nova tentativa em colisão | | | | | | |
 | phase-03-videos/TD-06 | phase | Backend | Streaming por Range e download | decided | A (presigned GET + access policy) | AWS SDK for JavaScript v3 3.1194.0 |
 |     └─ Last revision: 2026-12-20 — `thumbnailUrlExpiresAt` no recurso do vídeo; antes: nome do arquivo no download, recurso do vídeo e rotas `stream`/`download` | | | | | | |
 | phase-03-videos/TD-07 | phase | Backend | Estados do processamento e falhas | decided | A (estados persistidos; retry limitado) | BullMQ 6.9.0 |
 |     └─ Last revision: 2026-12-20 — Recusa e sucesso de `POST /videos/{id}/reprocess` (422 `VIDEO_NOT_REPROCESSABLE`) | | | | | | |
 | phase-03-videos/TD-08 | phase | Backend | Limpeza de multipart abandonado e rascunhos sem objeto | decided | C (abort explícito + MinIO stale cleanup + S3 lifecycle) | — |
-|     └─ Last revision: 2026-12-20 — Limitação conhecida: vídeo em `error` sem rota de remoção | | | | | | |
+|     └─ Last revision: 2026-12-20 — O cancelamento de draft com o objeto presente também apaga `videos/{videoId}/source` (`DeleteObject`); antes: limitação do vídeo em `error` sem rota de remoção | | | | | | |
 
 _Source files:_
 
@@ -203,6 +203,7 @@ _Source files:_
 - 2026-12-20 — Pré-condição de status do cancelamento: `DELETE /videos/{id}/upload` com o vídeo fora de `draft` responde 409 `INVALID_VIDEO_STATUS` (a exceção definida em TD-02), depois da checagem de dono (404 para os demais). Rationale: define o erro que a Revision de cancelamento deixava implícito e alinha as quatro rotas de upload. Origem: AMB-7 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Sucesso do cancelamento: `DELETE /videos/{id}/upload` responde 204 sem corpo. Rationale: remoção sem recurso a devolver. Lacuna L4. Origem: AMB-8 (`validation.md`), a lacuna L4 da autoverificação do `/plan-resolve 03`, decisão do usuário via `/plan-resolve 03`.
 - 2026-12-20 — Limitação conhecida, fora do escopo da Fase 03: um vídeo em `error` não tem rota de remoção, pois `DELETE /videos/{id}/upload` só aceita `draft`. O dono de uma falha permanente cria um novo vídeo, e o registro em `error` permanece. `docs/project-plan.md` não atribui a exclusão de vídeos a nenhuma fase: a Fase 04 trata de edição, visibilidade, rascunho → publicação e painel, e as Fases 05 a 07 não a citam. Fica registrada como pendência de planejamento, sem fase definida. Rationale: não criar rota de exclusão sem decisão de produto. Origem: AMB-8 (`validation.md`), lacuna L6 da autoverificação do `/plan-resolve 03`, decisão do usuário via `/plan-resolve 03`.
+- 2026-12-20 — Cancelamento de draft sem multipart, mas com o objeto presente: `DELETE /videos/{id}/upload` apaga também o objeto `videos/{videoId}/source` (`DeleteObject` no bucket `video-originals`) antes de remover o draft, e segue respondendo 204. A chamada é idempotente, então o objeto ausente não é erro. Rationale: sem objeto órfão no storage, coerente com a divergência de tamanho em TD-02, que também apaga o objeto. Origem: AMB-9 (`validation.md`), decisão do usuário via `/plan-resolve 03`.
 
 ## Inherited Decisions Detail
 
