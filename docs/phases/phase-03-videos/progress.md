@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 3/16 completed
+**SIs:** 4/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -31,9 +31,15 @@
   - `id` tem `DEFAULT uuid_generate_v4()` (padrão de `@PrimaryGeneratedColumn('uuid')`); a aplicação pode informar o valor antes do insert, como pede o Data Model.
 
 ### SI-03.4 — Storage Module
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 16/16 passing (storage.service.integration-spec.ts e storage.module.spec.ts); suíte completa 172/172 (npm test) e 52/52 (npm run test:e2e); tsc e lint sem erro
+- **Observations:**
+  - Nomes confirmados no MinIO: `NoSuchUpload`, `InvalidPart`, `InvalidPartOrder`, `EntityTooSmall`.
+  - Diferença do MinIO: `AbortMultipartUpload` de um multipart já abortado ou concluído responde 204, não `NoSuchUpload`. O serviço ainda traduz o erro (para o S3), mas quem chama não pode usar o abort para detectar multipart inexistente; `listParts` e `completeMultipartUpload` detectam.
+  - `headObject` devolve `null` para qualquer `NotFound`; como o `HEAD` não tem corpo, um bucket inexistente também vira `null`.
+  - Além do previsto no plano: `storage.constants.ts`, `storage.errors.ts` e `storage.types.ts`; `uploadFile` usa `PutObjectCommand`, que não está na lista de comandos de `library-refs.md`.
+  - As validades das URLs são parâmetro do chamador (`expiresInSeconds`). `listParts` lê uma única página (96 partes no máximo, como em TD-02).
+  - `StorageModule` ainda não é importado pela aplicação; entra com o módulo de vídeos (SI-03.6).
 
 ### SI-03.5 — Queue e Producer
 - **Status:** pending
