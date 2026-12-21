@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 4/16 completed
+**SIs:** 5/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -42,9 +42,13 @@
   - `StorageModule` ainda não é importado pela aplicação; entra com o módulo de vídeos (SI-03.6).
 
 ### SI-03.5 — Queue e Producer
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 6/6 passing (video-queue.service.integration-spec.ts e video-queue.module.spec.ts); suíte completa 178/178 (npm test) e 52/52 (npm run test:e2e); tsc e lint sem erro
+- **Observations:**
+  - Além do previsto no plano: `video-queue.module.ts` (`registerQueue`, provê e exporta `VideoQueueService`, importado em `AppModule`) e seu teste de compilação; `video-queue.errors.ts` e `video-queue.types.ts`; `config/bull.config.ts`, com as opções raiz do BullMQ compartilhadas entre `AppModule`, `WorkerModule` e testes (mesmo Redis e prefixo).
+  - `WorkerModule` passou a usar `bullRootOptions` e a constante `VIDEO_PROCESSING_QUEUE`; o `nestjs-worker` não foi reiniciado após a mudança.
+  - O job travado gera `VideoJobLockedError` (erro do módulo); a exceção de domínio `VIDEO_JOB_LOCKED` fica para SI-03.6/SI-03.12. Como pede o plano, qualquer falha do `remove()` vira esse erro (a original fica em `cause`).
+  - A aplicação agora abre conexão com o Redis no bootstrap.
 
 ### SI-03.6 — Início do Upload e Pré-cadastro do Rascunho
 - **Status:** pending

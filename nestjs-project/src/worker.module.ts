@@ -1,11 +1,11 @@
 import { InjectQueue, BullModule } from '@nestjs/bullmq';
 import { Logger, Module, OnModuleInit } from '@nestjs/common';
-import { ConfigModule, ConfigType } from '@nestjs/config';
+import { ConfigModule } from '@nestjs/config';
 import { Queue } from 'bullmq';
+import { bullRootOptions } from './config/bull.config';
 import { envValidationSchema } from './config/env.validation';
 import queueConfig from './config/queue.config';
-
-const VIDEO_PROCESSING_QUEUE = 'video-processing';
+import { VIDEO_PROCESSING_QUEUE } from './videos/video-queue.constants';
 
 @Module({
   imports: [
@@ -15,13 +15,7 @@ const VIDEO_PROCESSING_QUEUE = 'video-processing';
       validationSchema: envValidationSchema,
       validationOptions: { allowUnknown: true, abortEarly: false },
     }),
-    BullModule.forRootAsync({
-      inject: [queueConfig.KEY],
-      useFactory: (config: ConfigType<typeof queueConfig>) => ({
-        connection: { host: config.host, port: config.port },
-        prefix: config.prefix,
-      }),
-    }),
+    BullModule.forRootAsync(bullRootOptions),
     BullModule.registerQueue({ name: VIDEO_PROCESSING_QUEUE }),
   ],
 })
