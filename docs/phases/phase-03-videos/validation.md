@@ -2,13 +2,16 @@
 kind: phase
 name: phase-03-videos
 status: dirty
-issue_count: 0
+issue_count: 1
 sources_mtime:
-  docs/phases/phase-03-videos/context.md: "2026-12-20T20:59:25-04:00"
+  docs/phases/phase-03-videos/context.md: "2026-12-20T21:02:24-04:00"
   docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-20T20:55:38-04:00"
-  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T20:30:15-04:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-20T21:02:23-04:00"
   docs/project-plan.md: "2026-12-17T08:36:51-04:00"
 issues:
+  - id: IC-9
+    status: open
+    summary: "Ordem da conclusão põe 410 antes do HeadObject; contradiz a retomada com objeto presente"
   - id: IC-8
     status: resolved
     summary: "Decisions Index: linha de TD-05 truncada no meio da palavra (`nod`)"
@@ -81,7 +84,16 @@ issues:
     status: resolved
     summary: "part-urls e parts sem pré-condição de status; ListParts em upload concluído vira 410"
     resolved_by: "phase-03-videos/TD-02, phase-03-videos/TD-07, phase-03-videos/TD-08"
-advisories: []
+advisories:
+  - id: ADV-1
+    status: open
+    summary: "@aws-sdk/s3-request-presigner sem versão em TD-02 e no Decisions Index"
+  - id: ADV-2
+    status: open
+    summary: "Conclusão repetida em vídeo `error` devolve 202 com status `error`"
+  - id: ADV-3
+    status: open
+    summary: "Corpo de /upload/complete sem limites explícitos para `parts` e `partNumber`"
 ---
 
 # phase-03-videos — Validation
@@ -90,7 +102,7 @@ advisories: []
 
 ### Inconsistencies
 
-_None._
+- **IC-9** — Duas Revisions de TD-02 dão ordens diferentes para `POST /videos/{id}/upload/complete`. A Revision de multipart expirado (AMB-5) diz: "vídeo em `draft` sem multipart, mas com o objeto presente (`HeadObject`), segue para a verificação de tamanho e o enfileiramento". A Revision de lista de partes recusada (a última de TD-02, espelhada no `context.md`) fixa a "Ordem da conclusão: dono (404), vídeo fora de `draft` (estado existente, 202), multipart expirado (410 `UPLOAD_EXPIRED`), `CompleteMultipartUpload` (422 `INVALID_UPLOAD_PARTS`), `HeadObject` (422 `UPLOAD_SIZE_MISMATCH` ou enfileiramento)". Nessa ordem o `HeadObject` só vem depois do 410, e a ordem não diz como o multipart "expirado" se distingue do multipart já concluído. Caso concreto: o `CompleteMultipartUpload` teve sucesso no S3, a API caiu antes de gravar `processing`, e o dono repete a conclusão; o vídeo segue `draft`, o `UploadId` não existe mais, e o objeto está presente. Pela ordem nova a resposta é 410 (e o dono só consegue cancelar); pela Revision de AMB-5 a conclusão segue e enfileira. O `/plan-build` precisa escolher uma das duas para o handler e para o teste E2E. Explicit choice: (a) a API confere o objeto com `HeadObject` antes de dar 410, de modo que o 410 só vale com multipart ausente e objeto ausente, e a Revision de ordem da conclusão ganha esse passo; (b) manter a ordem atual e declarar a Revision de AMB-5 substituída nesse ponto (o 410 também cobre a falha entre o S3 e o banco). Registrar a escolha como Revision de TD-02 (decisions doc e espelho no `context.md`), via `/plan-resolve 03`.
 
 ### Ambiguities
 
@@ -116,7 +128,17 @@ _None._
 
 _None._
 
+## Advisories
+
+_Observações de forma ou de detalhe derivável; não viram pendência, não mudam o `status` e não bloqueiam o `/plan-build`._
+
+- **ADV-1** — `@aws-sdk/s3-request-presigner` aparece sem versão em TD-02 ("v3, candidato; não instalados") e no Decisions Index, e `library-refs.md` fixa 3.1194.0 (mesma versão do `@aws-sdk/client-s3`). Sem conflito de comportamento; o `/plan-build` pode usar `library-refs.md`. Sugestão: citar 3.1194.0 no TD-02 numa próxima Revision.
+- **ADV-2** — A conclusão repetida devolve "o estado existente" com 202 para qualquer vídeo fora de `draft`. Num vídeo em `error` (por exemplo, depois do 422 `UPLOAD_SIZE_MISMATCH`), a repetição responde 202 com `status` `error`, e não 422. Está dentro do texto de TD-02 (sem mudar contrato), mas vale um teste E2E que fixe esse caso.
+- **ADV-3** — O corpo de `POST /videos/{id}/upload/complete` só diz que `parts` ausente e `partNumber`/`etag` inválidos dão 400. Não há limite de itens nem faixa de `partNumber`, ao contrário de `part-urls` (1 a 96). Um `partNumber` fora do `partCount` cai no S3 (422 `INVALID_UPLOAD_PARTS`) ou na divergência de tamanho (422 `UPLOAD_SIZE_MISMATCH`). Derivável de TD-02; o `/plan-build` pode reaproveitar a faixa de 1 a 96 do DTO de `part-urls`.
+
 ## Resolved Issues
+
+_Rodada 6 (2026-12-20, `/plan-validate 03`): as 18 pendências resolvidas (IC-1 a IC-8, AMB-1 a AMB-9, DG-1) foram reverificadas contra `context.md`, `docs/decisions/technical-decisions-phase-03-videos.md`, `library-refs.md`, `docs/project-plan.md` e o código de `nestjs-project/`; todas seguem resolvidas e coerentes entre si. Preflight: `sources_mtime` de `context.md` confere com os arquivos (decisions doc 20:55:38; `library-refs.md` 21:02:23; `project-plan.md` e os docs herdados 2026-12-17; guia de testes 11:56:26); não há `docs/rules/plan-validate/`; fase com uma única slice, então o Check 8 não se aplica. Pontos conferidos: (1) IC-8 e AMB-9: a linha de TD-05 do Decisions Index termina em frase completa e as Revisions de TD-08 (DELETE com `DeleteObject`, 204) estão iguais no decisions doc e no `context.md`; (2) as Revisions de todos os oito TDs são idênticas nos dois arquivos; códigos e status de erro (`INVALID_VIDEO_STATUS` 409, `VIDEO_JOB_LOCKED` 409, `VIDEO_NOT_REPROCESSABLE` 422, `UPLOAD_SIZE_MISMATCH` 422, `INVALID_UPLOAD_PARTS` 422, `UPLOAD_EXPIRED` 410) e catálogo de `failure_code` (3 permanentes, 1 transitório) coerentes entre TD-02, TD-06, TD-07 e TD-08; título de 100 caracteres e `varchar(100)`; 96 partes = `ceil(10.000.000.000 / 104.857.600)`; (3) código: `DomainException(errorCode, httpStatus, message)` com UPPER_SNAKE_CASE; `JwtAuthGuard` e `ThrottlerGuard` são `APP_GUARD` em `auth.module.ts:34-35`; só `AppController` usa `@SkipThrottle()`; `@Public()` é `SetMetadata(IS_PUBLIC_KEY)`; `ValidationPipe` global com `forbidNonWhitelisted` em `main.ts:21`; `name`/`nickname` do canal são `varchar(50)`; canal tem `OneToOne` com `User`; `compose.yaml` só tem `nestjs-api`, `db` e `mailpit`; `src/videos` não existe; `Dockerfile.dev` usa `node:25.6.0-slim`; nenhum commit novo em `nestjs-project/` desde as rodadas anteriores; (4) `docs/project-plan.md`: capacidades da Fase 03 iguais às do `## Capability Coverage`, e "URL curta e única" na linha 167; a Fase 04 (thumbnail customizada, visibilidade, rascunho → publicação) não conflita com o escopo. Itens "a confirmar na implementação" (nomes dos erros do S3 e assinatura do `@Throttle()`) não foram tratados como pendência. Os checks sobre o `context.md` atual geraram 1 pendência nova: IC-9 (aberta acima), mais 3 advisories. O status é `dirty` até IC-9 ser resolvida._
 
 _Resolução (2026-12-20, `/plan-resolve 03`): as 2 pendências da rodada 5 foram resolvidas e o status continua `dirty` até o próximo `/plan-resolve`/`/plan-validate` reverificar. Autoverificação: (1) IC-8: a linha "Last revision" de TD-05 do Decisions Index agora traz o resumo completo da Revision (ID curto de 11 caracteres base64url, `node:crypto`, constraint única e nova tentativa em colisão); as outras sete linhas "Last revision" foram conferidas e terminam em frase completa; nenhum TD mudou. (2) AMB-9: nova Revision em TD-08 (decisions doc e espelho no `context.md`): `DELETE /videos/{id}/upload` apaga também `videos/{videoId}/source` (`DeleteObject`, idempotente) antes de remover o draft, mantendo 204; sem conflito com as Revisions de AMB-4, AMB-5, AMB-7 e AMB-8 (ordem dono 404 → status 409 → abort com `NoSuchUpload` como sucesso → `DeleteObject` → remoção do draft), e coerente com a divergência de tamanho de TD-02. A linha "Last revision" de TD-08 no índice foi atualizada. (3) A limitação do vídeo em `error` sem rota de remoção, já em TD-08, entrou na seção Open Questions do decisions doc. (4) `sources_mtime` de `context.md` e deste arquivo sincronizados com os arquivos; `library-refs.md` já lista `DeleteObject`, sem mudança._
 
