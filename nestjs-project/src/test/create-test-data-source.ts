@@ -26,6 +26,11 @@ export function createTestDataSource(
 }
 
 export async function cleanAllTables(dataSource: DataSource): Promise<void> {
+  // Suites that synchronize without the Video entity may run before the table
+  // exists (fresh database), so the delete is conditional.
+  await dataSource.query(
+    `DO $$ BEGIN IF to_regclass('videos') IS NOT NULL THEN DELETE FROM "videos"; END IF; END $$`,
+  );
   await dataSource.query('DELETE FROM "refresh_tokens"');
   await dataSource.query('DELETE FROM "verification_tokens"');
   await dataSource.query('DELETE FROM "channels"');

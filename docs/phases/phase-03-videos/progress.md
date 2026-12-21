@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 2/16 completed
+**SIs:** 3/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -22,9 +22,13 @@
   - `start:worker` (`node dist/worker`): o build gera `dist/worker.js`, mas o script não foi executado.
 
 ### SI-03.3 — Video Entity e Migration
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 10/10 passing (video.entity.integration-spec.ts e migrations.integration-spec.ts); suíte completa 156/156 (npm test) e 52/52 (npm run test:e2e); tsc e lint sem erro
+- **Observations:**
+  - Desvio da rule `nestjs-entities` ("definir os dois lados da relação"): só `Video → Channel`, como descrevem o plano e o Data Model. Um `@OneToMany` em `Channel` exigiria `Video` em toda lista de entidades que inclui `Channel` e um `forFeature([Video])` na aplicação, que ainda não tem módulo de vídeos.
+  - Além do previsto no plano: em `cleanAllTables`, o `DELETE FROM "videos"` é condicional (`to_regclass`), porque suítes com `synchronize` sem `Video` podem rodar antes de a tabela existir (banco novo). Conferido com `src/channels/entities` num banco vazio temporário.
+  - Cada ambiente precisa rodar `npm run migration:run` para criar `videos` (os E2E dependem disso).
+  - `id` tem `DEFAULT uuid_generate_v4()` (padrão de `@PrimaryGeneratedColumn('uuid')`); a aplicação pode informar o valor antes do insert, como pede o Data Model.
 
 ### SI-03.4 — Storage Module
 - **Status:** pending
