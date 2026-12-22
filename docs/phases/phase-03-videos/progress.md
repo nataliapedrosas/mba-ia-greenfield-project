@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 9/16 completed
+**SIs:** 10/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -83,7 +83,7 @@
   - A falha no `enqueue` é simulada com `jest.spyOn` no `VideoQueueService`; o restante usa a infra real.
   - ADV-2: o vídeo em `error` cai no ramo "fora de `draft`" e responde 202 com `status: "error"`, sem tocar storage nem fila. ADV-5: não há `ListParts`; `NoSuchUpload` do `CompleteMultipartUpload` segue para o `HeadObject`.
   - **Pendência para o SI-03.11:** como o `enqueue` acontece antes do commit, o worker pode pegar o job enquanto o vídeo ainda aparece como `draft`. Se apenas ignorar vídeo fora de `processing`, o job é concluído e removido e o vídeo fica preso em `processing`. O consumer precisa ler a linha com lock (espera o commit) ou tratar `draft` como tentativa a repetir.
-  - **Risco não medido:** com o Redis fora, a documentação do BullMQ diz que o `add` espera a reconexão em vez de falhar; a requisição ficaria presa com o lock da linha e uma conexão do banco. A config atual (`bull.config.ts`) não define `enableOfflineQueue: false` para o produtor. **Tarefa separada, antes do fechamento:** avaliar essa opção no produtor (ainda não testada).
+  - **Risco não medido:** com o Redis fora, a documentação do BullMQ diz que o `add` espera a reconexão em vez de falhar; a requisição ficaria presa com o lock da linha e uma conexão do banco. A config atual (`bull.config.ts`) não define `enableOfflineQueue: false` para o produtor. **Tarefa separada, antes do fechamento:** avaliar essa opção no produtor (ainda não testada). Tratar junto com o timeout do cliente S3 (SI-03.9).
   - Correção no E2E: `storage.clear()` do throttler deixava os timers ativos, e um timer órfão derrubava testes com `TypeError` quando a suíte passava de 60s; o spec agora cancela os timers antes de limpar. `test/auth.e2e-spec.ts` usa o mesmo padrão e não foi alterado. **Tarefa separada, antes do fechamento:** aplicar lá a mesma correção.
   - A primeira execução isolada do E2E estourou o timeout de 60s no `beforeAll` (nenhum teste rodou); a repetição, sem mudança, passou. Causa provável, não medida: cache frio do `ts-jest`.
   - `openapi.json` não foi regenerado (SI-03.16).
@@ -95,14 +95,22 @@
   - Sem desvio das ações técnicas. Além do previsto no plano: testes de integração, incluindo os dois sentidos da concorrência com a conclusão; `VideosService.lockVideo`, extraído de `completeUpload` para as duas operações usarem o mesmo lock.
   - O registro é removido por último: se o storage falhar, o vídeo continua `draft` (já sem multipart, então `part-urls` e `parts` respondem 410) e repetir o `DELETE` conclui a limpeza.
   - O ramo `NoSuchUpload` do abort só é exercitado no unitário: o MinIO responde 204 para multipart inexistente (ver SI-03.4). Não foi verificado contra um S3 real.
-  - **Risco não medido:** o lock da linha e uma conexão do banco ficam presos durante o abort e o `deleteObject`; o cliente S3 não define timeout próprio.
+  - **Risco não medido:** o lock da linha e uma conexão do banco ficam presos durante o abort e o `deleteObject`; o cliente S3 não define timeout próprio. **Tarefa separada, antes do fechamento** (junto com a do Redis, do SI-03.8): definir timeout no cliente S3, para um storage travado não prender o lock e a conexão do banco.
   - O lint falhou na primeira passagem (4 `no-unsafe-*` no spec de integração, por `.bind()` devolver `any`). Depois da correção, foram repetidos o spec de integração (17/17), o lint e o tsc; as suítes completas rodaram antes dela.
   - `nestjs-worker` não reiniciado: nada que o worker usa foi alterado. `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.10 — Media Processing Service
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 57/57 passing (media.service.spec.ts e media.service.integration-spec.ts, com ffmpeg/ffprobe reais do container); suíte completa 314/314 (npm test) e 127/127 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Decisões do usuário para casos que o plano não descrevia: (1) sem duração no cabeçalho (WebM gravado em streaming), ela é calculada pelos timestamps dos pacotes, lendo o arquivo inteiro; (2) `width`/`height` são os valores exibidos (trocados com rotação de 90°/270°); (3) MOV com codecs aceitos é aceito como MP4 (**limitação conhecida**, como a do MKV).
+  - Sem desvio das ações técnicas. Além do previsto no plano: `media.constants.ts`, `media.errors.ts` (os permanentes trazem `failureCode`) e `media.types.ts`; `-protocol_whitelist file`, para um arquivo disfarçado de vídeo não abrir endereços de rede (coberto por teste).
+  - Thumbnail: se a janela não produzir frame, tenta o frame central e depois o keyframe anterior a ele (`-noaccurate_seek`), o único que funciona em vídeo de 1 frame.
+  - Arquivo sem stream de vídeo é `INVALID_MEDIA`; imagem (ex.: PNG), que o `ffprobe` lê como vídeo, é `UNSUPPORTED_MEDIA_FORMAT`. Disco cheio foi medido à parte (`/dev/full`: código 1, `No space left on device`, transitório); no teste é simulado.
+  - **Riscos não medidos:** a thumbnail decodifica de 10% a 90% do vídeo, então o tempo cresce com a duração; o filtro `thumbnail` guarda 30 frames em resolução original (estimativa de ~370 MB em 4K); os processos não têm timeout.
+  - `width`/`height` não consideram pixel não quadrado (SAR).
+  - **Para o SI-03.11:** não há módulo de media (o plano não pede); registrar `MediaService` como provider no `WorkerModule` e passar a `generateThumbnail` a duração vinda do `probe`. Os erros do serviço trazem detalhe técnico (stderr), só para log.
+  - `nestjs-worker` não reiniciado: ele ainda não usa o serviço.
 
 ### SI-03.11 — Video Worker
 - **Status:** pending
