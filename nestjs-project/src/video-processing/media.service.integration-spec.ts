@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { MEDIA_PROCESS_TIMEOUT_MS } from './media.constants';
 import {
   InvalidMediaError,
   TransientMediaError,
@@ -261,4 +262,47 @@ describe('MediaService (integration, real ffmpeg)', () => {
       ).rejects.toBeInstanceOf(TransientMediaError);
     });
   });
+});
+
+describe('MediaService (integration, hung processes)', () => {
+  let dir: string;
+  let fifo: string;
+  const service = new MediaService();
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'media-timeout-'));
+    // Nobody writes to the pipe, so opening it blocks forever.
+    fifo = join(dir, 'hung');
+    await promisify(execFile)('mkfifo', [fifo]);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const processesReadingTheFifo = async () => {
+    const { stdout } = await promisify(execFile)('ps', ['-eo', 'args']);
+    return stdout.split('\n').filter((line) => line.includes(fifo));
+  };
+
+  it.each([
+    ['ffprobe', () => service.probe(fifo)],
+    [
+      'ffmpeg',
+      () => service.generateThumbnail(fifo, join(dir, 'thumbnail.jpg'), 2),
+    ],
+  ] as const)(
+    'should kill a hung %s and report a transient failure',
+    async (binary, run) => {
+      jest.replaceProperty(MEDIA_PROCESS_TIMEOUT_MS, binary, 500);
+
+      const failure = run();
+
+      await expect(failure).rejects.toThrow(TransientMediaError);
+      await expect(failure).rejects.toThrow('signal=SIGKILL');
+      expect(await processesReadingTheFifo()).toEqual([]);
+    },
+  );
 });

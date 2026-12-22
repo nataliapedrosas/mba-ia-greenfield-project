@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 10/16 completed
+**SIs:** 11/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -113,9 +113,21 @@
   - `nestjs-worker` não reiniciado: ele ainda não usa o serviço.
 
 ### SI-03.11 — Video Worker
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 15 unitários (video.processor.spec.ts), 9 de integração (video.processor.integration-spec.ts, com Redis, MinIO, Postgres e ffmpeg reais), 2 novos de timeout em media.service.integration-spec.ts e worker.module.spec.ts; suíte completa 340/340 (npm test) e 127/127 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Decisão do usuário (o plano não descrevia processo travado): limite fixo de 10 min para o ffprobe e 60 min para o ffmpeg (`MEDIA_PROCESS_TIMEOUT_MS`), com SIGKILL; o estouro é falha transitória. Valores estimados, não medidos. O teste unitário do SI-03.10 que fixava as opções do `spawn` foi ajustado.
+  - Pendência do SI-03.8 resolvida pela leitura com lock da linha, que espera o commit da API. Coberta por teste de integração que falha sem o lock (conferido removendo-o temporariamente).
+  - Sem desvio das ações técnicas. Além do previsto no plano: `config/typeorm.config.ts` (opções do TypeORM compartilhadas entre `AppModule` e `WorkerModule`), `video-processing.constants.ts` (mensagens sanitizadas de `failure_message`), `videoThumbnailKey`.
+  - Critério "o worker do Compose leva o upload a `ready`" conferido com um script temporário (removido) que chamou o `VideosService` real, não por HTTP. "A API não consome jobs" vale por construção (`VideoProcessor` só no `WorkerModule`), sem teste próprio.
+  - Job estagnado: coberto só no unitário (handler `failed`) e pela leitura do código do BullMQ 6.9.0; não foi provocado um estágio real.
+  - O lint falhou na primeira passagem (4 `no-unsafe-*` no spec de integração novo, por `.bind()` devolver `any`). Depois da correção foram repetidos esse spec (9/9), o lint e o tsc; as suítes completas rodaram antes dela.
+  - A primeira execução da suíte completa foi encerrada pelo sistema por pouca memória; o jest que sobrou no container foi encerrado e a suíte refeita.
+  - `nestjs-worker` reiniciado: conectou ao Redis sem erro, cerca de 4 min depois do start.
+  - **Risco:** o vídeo fica em `processing` se o banco estiver fora quando o handler `failed` gravar o erro, ou se o worker morrer antes disso; não há reconciliação, e o `reprocess` só aceita `error`.
+  - **Risco:** se o processo do worker for morto no meio de um job (inclui restart), o diretório temporário fica no `/tmp` do container, sem limpeza na subida.
+  - **Risco:** se o commit da API falhar depois do `enqueue` e a nova chamada chegar antes de o worker concluir o job ignorado, o BullMQ descarta o segundo `add` e o vídeo fica em `processing`. Janela de milissegundos, não testada.
+  - **Risco não medido:** arquivos próximos de 10GB não foram processados (tempo, memória, disco e os limites de timeout). O download do storage continua sem timeout: a **tarefa separada** do cliente S3 (SI-03.9) agora também protege a fila do worker.
 
 ### SI-03.12 — Reprocessamento
 - **Status:** pending

@@ -27,3 +27,7 @@ export const VIDEOS_THROTTLE = {
 export function videoSourceKey(videoId: string): string {
   return `${VIDEO_SOURCE_KEY_PREFIX}/${videoId}/source`;
 }
+
+export function videoThumbnailKey(videoId: string): string {
+  return `${VIDEO_SOURCE_KEY_PREFIX}/${videoId}/thumbnail.jpg`;
+}

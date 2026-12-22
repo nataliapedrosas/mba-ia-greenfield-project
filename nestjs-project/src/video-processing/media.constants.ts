@@ -26,6 +26,15 @@ export const THUMBNAIL_WINDOW = { START: 0.1, END: 0.9 } as const;
  */
 export const THUMBNAIL_SAMPLE_FRAMES = 30;
 
+/**
+ * A process still running after its limit is killed, so a hung one does not
+ * hold the queue. Estimated values for files of up to 10GB, not measured.
+ */
+export const MEDIA_PROCESS_TIMEOUT_MS = {
+  ffprobe: 10 * 60_000,
+  ffmpeg: 60 * 60_000,
+};
+
 /** FFmpeg exits with this code when it is interrupted by a signal. */
 export const FFMPEG_INTERRUPTED_EXIT_CODE = 255;
 

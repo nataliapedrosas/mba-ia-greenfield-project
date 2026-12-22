@@ -1,9 +1,10 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
+import { VideoProcessor } from './video-processing/video.processor';
 import { WorkerModule } from './worker.module';
 
 describe('WorkerModule', () => {
-  it('should compile successfully', async () => {
+  it('should compile with the video processor', async () => {
     const module = await Test.createTestingModule({
       imports: [WorkerModule],
     })
@@ -12,7 +13,7 @@ describe('WorkerModule', () => {
       .useValue({})
       .compile();
 
-    expect(module).toBeDefined();
+    expect(module.get(VideoProcessor)).toBeInstanceOf(VideoProcessor);
     await module.close();
   });
 });

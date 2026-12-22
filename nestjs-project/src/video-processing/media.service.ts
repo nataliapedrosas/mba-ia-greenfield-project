@@ -7,6 +7,7 @@ import {
   FFMPEG_INTERRUPTED_EXIT_CODE,
   FFPROBE_BINARY,
   INPUT_PROTOCOL_ARGS,
+  MEDIA_PROCESS_TIMEOUT_MS,
   STDERR_TAIL_LENGTH,
   SYSTEM_ERROR_PATTERN,
   THUMBNAIL_SAMPLE_FRAMES,
@@ -198,9 +199,12 @@ export class MediaService {
     }
   }
 
-  /** Runs a binary without a shell and classifies how it failed. */
+  /**
+   * Runs a binary without a shell and classifies how it failed. A process over
+   * its time limit ends by signal, which makes the failure transient.
+   */
   private run(
-    binary: string,
+    binary: keyof typeof MEDIA_PROCESS_TIMEOUT_MS,
     args: string[],
     onStdout: (chunk: string) => void = () => {},
   ): Promise<void> {
@@ -210,7 +214,12 @@ export class MediaService {
       let stderr = '';
       let child: ReturnType<typeof spawn>;
       try {
-        child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(binary, args, {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: MEDIA_PROCESS_TIMEOUT_MS[binary],
+          // A stuck process may not handle a gentler signal.
+          killSignal: 'SIGKILL',
+        });
       } catch (error) {
         notStarted(error);
         return;

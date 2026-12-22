@@ -121,7 +121,11 @@ describe('MediaService', () => {
       expect(spawn).toHaveBeenCalledWith(
         'ffprobe',
         expect.arrayContaining(['-i', '/tmp/a b;rm.mp4']),
-        { stdio: ['ignore', 'pipe', 'pipe'] },
+        {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 600_000,
+          killSignal: 'SIGKILL',
+        },
       );
     });
 
