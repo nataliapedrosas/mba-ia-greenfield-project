@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 8/16 completed
+**SIs:** 9/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -89,9 +89,15 @@
   - `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.9 — Cancelamento do Upload
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 52 unitários em videos.service.spec.ts (9 novos); 17 de integração em videos.service.integration-spec.ts (5 novos, Postgres, MinIO e Redis reais); 75/75 no E2E videos-upload.e2e-spec.ts (8 novos); suíte completa 257/257 (npm test) e 127/127 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Sem desvio das ações técnicas. Além do previsto no plano: testes de integração, incluindo os dois sentidos da concorrência com a conclusão; `VideosService.lockVideo`, extraído de `completeUpload` para as duas operações usarem o mesmo lock.
+  - O registro é removido por último: se o storage falhar, o vídeo continua `draft` (já sem multipart, então `part-urls` e `parts` respondem 410) e repetir o `DELETE` conclui a limpeza.
+  - O ramo `NoSuchUpload` do abort só é exercitado no unitário: o MinIO responde 204 para multipart inexistente (ver SI-03.4). Não foi verificado contra um S3 real.
+  - **Risco não medido:** o lock da linha e uma conexão do banco ficam presos durante o abort e o `deleteObject`; o cliente S3 não define timeout próprio.
+  - O lint falhou na primeira passagem (4 `no-unsafe-*` no spec de integração, por `.bind()` devolver `any`). Depois da correção, foram repetidos o spec de integração (17/17), o lint e o tsc; as suítes completas rodaram antes dela.
+  - `nestjs-worker` não reiniciado: nada que o worker usa foi alterado. `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.10 — Media Processing Service
 - **Status:** pending

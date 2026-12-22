@@ -17,6 +17,7 @@ import { Channel } from '../channels/entities/channel.entity';
 import { bullRootOptions } from '../config/bull.config';
 import queueConfig from '../config/queue.config';
 import storageConfig from '../config/storage.config';
+import { MultipartUploadNotFoundError } from '../storage/storage.errors';
 import { StorageModule } from '../storage/storage.module';
 import { StorageService } from '../storage/storage.service';
 import {
@@ -372,6 +373,133 @@ describe('VideosService (integration, Postgres + MinIO)', () => {
       expect(stored.failure_code).toBe('UPLOAD_SIZE_MISMATCH');
       expect(await storage.headObject(location)).toBeNull();
       expect(await jobCount()).toBe(0);
+    });
+  });
+
+  describe('upload cancellation', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    /** Draft with its single part already uploaded to MinIO. */
+    const uploadDraft = async () => {
+      const content = Buffer.from('video-bytes');
+      const { id } = await service.startUpload(user.id, {
+        title: 'Cancel me',
+        mimeType: 'video/mp4',
+        sizeBytes: content.length,
+      });
+      const { parts } = await service.createPartUrls(user.id, id, {
+        partNumbers: [1],
+      });
+      const sent = await putPresignedPart(parts[0].url, content);
+      expect(sent.status).toBe(200);
+      const video = await videoRepository.findOneByOrFail({ public_id: id });
+      return {
+        id,
+        video,
+        location: {
+          bucket: config.bucketOriginals,
+          key: videoSourceKey(video.id),
+        },
+        body: { parts: [{ partNumber: 1, etag: sent.etag }] },
+      };
+    };
+    const exists = (publicId: string) =>
+      videoRepository.existsBy({ public_id: publicId });
+    const settledWithin = (promise: Promise<unknown>, ms: number) =>
+      Promise.race([
+        promise.then(
+          () => true,
+          () => true,
+        ),
+        new Promise<boolean>((resolve) => setTimeout(resolve, ms, false)),
+      ]);
+
+    it('should remove the record and the open multipart', async () => {
+      const { id, video, location } = await uploadDraft();
+
+      await service.cancelUpload(user.id, id);
+
+      expect(await exists(id)).toBe(false);
+      await expect(
+        storage.listParts(location, video.upload_id),
+      ).rejects.toBeInstanceOf(MultipartUploadNotFoundError);
+      expect(await storage.headObject(location)).toBeNull();
+    });
+
+    it('should delete the object left by a completed multipart', async () => {
+      const { id, video, location, body } = await uploadDraft();
+      await storage.completeMultipartUpload(
+        location,
+        video.upload_id,
+        body.parts,
+      );
+
+      await service.cancelUpload(user.id, id);
+
+      expect(await exists(id)).toBe(false);
+      expect(await storage.headObject(location)).toBeNull();
+    });
+
+    it('should keep the draft when the storage fails, and finish on retry', async () => {
+      const { id } = await uploadDraft();
+      jest
+        .spyOn(storage, 'deleteObject')
+        .mockRejectedValueOnce(new Error('minio down'));
+
+      await expect(service.cancelUpload(user.id, id)).rejects.toThrow(
+        'minio down',
+      );
+      expect(await exists(id)).toBe(true);
+
+      await service.cancelUpload(user.id, id);
+
+      expect(await exists(id)).toBe(false);
+    });
+
+    it('should make a completion wait, then answer not found', async () => {
+      const { id, location, body } = await uploadDraft();
+      let completion: Promise<unknown> | undefined;
+      let ranDuringCancel: boolean | undefined;
+      jest
+        .spyOn(storage, 'deleteObject')
+        .mockImplementationOnce(async (target) => {
+          completion = service.completeUpload(user.id, id, body);
+          ranDuringCancel = await settledWithin(completion, 500);
+          // The one-off implementation is spent: this reaches the real method.
+          await storage.deleteObject(target);
+        });
+
+      await service.cancelUpload(user.id, id);
+
+      expect(ranDuringCancel).toBe(false);
+      await expect(completion).rejects.toBeInstanceOf(VideoNotFoundException);
+      expect(await storage.headObject(location)).toBeNull();
+      expect((await queue.getJobCounts('waiting')).waiting).toBe(0);
+    });
+
+    it('should wait for a completion, then refuse to cancel', async () => {
+      const { id, location, body } = await uploadDraft();
+      const queueService = module.get(VideoQueueService);
+      let cancellation: Promise<unknown> | undefined;
+      let ranDuringCompletion: boolean | undefined;
+      jest
+        .spyOn(queueService, 'enqueue')
+        .mockImplementationOnce(async (videoId) => {
+          cancellation = service.cancelUpload(user.id, id);
+          ranDuringCompletion = await settledWithin(cancellation, 500);
+          await queueService.enqueue(videoId);
+        });
+
+      await service.completeUpload(user.id, id, body);
+
+      expect(ranDuringCompletion).toBe(false);
+      await expect(cancellation).rejects.toBeInstanceOf(
+        InvalidVideoStatusException,
+      );
+      expect(await exists(id)).toBe(true);
+      expect(await storage.headObject(location)).not.toBeNull();
     });
   });
 });

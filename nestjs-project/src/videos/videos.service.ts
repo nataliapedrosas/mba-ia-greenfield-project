@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ChannelsService } from '../channels/channels.service';
 import { isPgUniqueViolationOnColumn } from '../common/database/pg-errors.util';
 import storageConfig from '../config/storage.config';
@@ -162,12 +162,7 @@ export class VideosService {
 
     const { video, sizeMismatch } =
       await this.videoRepository.manager.transaction(async (manager) => {
-        // Read again under the lock: another call may have changed the status.
-        const video = await manager.findOne(Video, {
-          where: { id },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (!video) throw new VideoNotFoundException();
+        const video = await this.lockVideo(manager, id);
         if (video.status !== VideoStatus.DRAFT) {
           return { video, sizeMismatch: false };
         }
@@ -202,6 +197,59 @@ export class VideosService {
 
     if (sizeMismatch) throw new UploadSizeMismatchException();
     return { id: video.public_id, title: video.title, status: video.status };
+  }
+
+  /**
+   * Discards a draft: aborts the multipart, deletes the object and removes the
+   * record. Checks in order: owner (404), status (409).
+   *
+   * It holds the same row lock as completeUpload, so the two never run at once.
+   * The record is removed last: if the storage fails the draft stays, and
+   * calling again finishes the cleanup.
+   */
+  async cancelUpload(userId: string, publicId: string): Promise<void> {
+    const { id } = await this.findOwnedByPublicId(userId, publicId);
+
+    await this.videoRepository.manager.transaction(async (manager) => {
+      const video = await this.lockVideo(manager, id);
+      if (video.status !== VideoStatus.DRAFT) {
+        throw new InvalidVideoStatusException();
+      }
+
+      const location: ObjectLocation = {
+        bucket: this.storage.bucketOriginals,
+        key: videoSourceKey(video.id),
+      };
+      await this.abortIfOpen(location, video.upload_id);
+      // The multipart may have been completed already, leaving the object.
+      await this.storageService.deleteObject(location);
+      await manager.delete(Video, video.id);
+    });
+  }
+
+  /**
+   * Reads the video again with a row lock held until the transaction ends,
+   * because another call may have changed or removed it in the meantime.
+   */
+  private async lockVideo(manager: EntityManager, id: string): Promise<Video> {
+    const video = await manager.findOne(Video, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!video) throw new VideoNotFoundException();
+    return video;
+  }
+
+  /** A multipart that no longer exists is already aborted. */
+  private async abortIfOpen(
+    location: ObjectLocation,
+    uploadId: string,
+  ): Promise<void> {
+    try {
+      await this.storageService.abortMultipartUpload(location, uploadId);
+    } catch (error) {
+      if (!(error instanceof MultipartUploadNotFoundError)) throw error;
+    }
   }
 
   /**

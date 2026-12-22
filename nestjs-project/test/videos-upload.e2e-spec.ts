@@ -11,6 +11,7 @@ import { AuthService } from '../src/auth/auth.service';
 import { DomainExceptionFilter } from '../src/common/filters/domain-exception.filter';
 import { ValidationExceptionFilter } from '../src/common/filters/validation-exception.filter';
 import { MailService } from '../src/mail/mail.service';
+import { MultipartUploadNotFoundError } from '../src/storage/storage.errors';
 import { StorageService } from '../src/storage/storage.service';
 import { cleanAllTables } from '../src/test/create-test-data-source';
 import { putPresignedPart } from '../src/test/put-presigned-part';
@@ -639,5 +640,128 @@ describe('Video upload (e2e)', () => {
       expect(errorOf(res)).toBe('VALIDATION_ERROR');
       expect((await findVideo(id)).status).toBe(VideoStatus.DRAFT);
     });
+  });
+
+  describe('upload cancellation', () => {
+    const content = Buffer.from('video-bytes');
+
+    const cancel = (id: string, token: string | null = accessToken) => {
+      const req = request(app.getHttpServer()).delete(`/videos/${id}/upload`);
+      if (token) req.set('Authorization', `Bearer ${token}`);
+      return req;
+    };
+    const errorOf = (res: { body: unknown }) =>
+      (res.body as { error: string }).error;
+
+    /** Draft with one part already uploaded through the signed URL. */
+    const uploadDraft = async () => {
+      const started = await post({
+        ...validBody,
+        sizeBytes: content.length,
+      }).expect(201);
+      const id = (started.body as StartUploadBody).id!;
+      const urls = await request(app.getHttpServer())
+        .post(`/videos/${id}/upload/part-urls`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ partNumbers: [1] })
+        .expect(200);
+      const sent = await putPresignedPart(
+        (urls.body as PartUrlsBody).parts[0].url,
+        content,
+      );
+      expect(sent.status).toBe(200);
+      const video = await videoRepository.findOneByOrFail({ public_id: id });
+      return {
+        id,
+        video,
+        location: {
+          bucket: 'video-originals',
+          key: videoSourceKey(video.id),
+        },
+        etag: sent.etag,
+      };
+    };
+
+    const expectRemoved = async ({
+      video,
+      location,
+    }: Awaited<ReturnType<typeof uploadDraft>>) => {
+      expect(await videoRepository.existsBy({ id: video.id })).toBe(false);
+      await expect(
+        storage.listParts(location, video.upload_id),
+      ).rejects.toBeInstanceOf(MultipartUploadNotFoundError);
+      expect(await storage.headObject(location)).toBeNull();
+    };
+
+    it('should return 204 without body and remove a draft with an active multipart', async () => {
+      const draft = await uploadDraft();
+
+      const res = await cancel(draft.id).expect(204);
+
+      expect(res.text).toBe('');
+      await expectRemoved(draft);
+      expect(errorOf(await cancel(draft.id).expect(404))).toBe(
+        'VIDEO_NOT_FOUND',
+      );
+    });
+
+    it('should return 204 when the multipart has already expired', async () => {
+      const draft = await uploadDraft();
+      await storage.abortMultipartUpload(draft.location, draft.video.upload_id);
+
+      await cancel(draft.id).expect(204);
+
+      await expectRemoved(draft);
+    });
+
+    it('should return 204 and delete the object already in storage', async () => {
+      const draft = await uploadDraft();
+      await storage.completeMultipartUpload(
+        draft.location,
+        draft.video.upload_id,
+        [{ partNumber: 1, etag: draft.etag }],
+      );
+      expect(await storage.headObject(draft.location)).not.toBeNull();
+
+      await cancel(draft.id).expect(204);
+
+      await expectRemoved(draft);
+    });
+
+    it('should return 404 for an unknown video and for another user', async () => {
+      const draft = await uploadDraft();
+      const otherToken = await registerAndLogin('other@example.com');
+
+      expect(errorOf(await cancel(draft.id, otherToken).expect(404))).toBe(
+        'VIDEO_NOT_FOUND',
+      );
+      await cancel('doesnotexist').expect(404);
+
+      await expect(
+        storage.listParts(draft.location, draft.video.upload_id),
+      ).resolves.toHaveLength(1);
+    });
+
+    it('should return 401 without a token', async () => {
+      await cancel('doesnotexist', null).expect(401);
+    });
+
+    it.each([VideoStatus.PROCESSING, VideoStatus.READY, VideoStatus.ERROR])(
+      'should return 409 and keep everything when the video status is %s',
+      async (status) => {
+        const draft = await uploadDraft();
+        await videoRepository.update({ id: draft.video.id }, { status });
+
+        const res = await cancel(draft.id).expect(409);
+
+        expect(errorOf(res)).toBe('INVALID_VIDEO_STATUS');
+        expect(await videoRepository.existsBy({ id: draft.video.id })).toBe(
+          true,
+        );
+        await expect(
+          storage.listParts(draft.location, draft.video.upload_id),
+        ).resolves.toHaveLength(1);
+      },
+    );
   });
 });

@@ -37,7 +37,7 @@ function publicIdCollision(): QueryFailedError {
 
 describe('VideosService', () => {
   let service: VideosService;
-  const manager = { findOne: jest.fn(), update: jest.fn() };
+  const manager = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn() };
   let committed: boolean;
   const repository = {
     manager: {
@@ -521,6 +521,118 @@ describe('VideosService', () => {
 
       await expect(complete()).rejects.toBe(failure);
 
+      expect(committed).toBe(false);
+    });
+  });
+
+  describe('cancelUpload', () => {
+    const draft = {
+      id: 'internal-uuid',
+      public_id: 'abcdefghijk',
+      status: VideoStatus.DRAFT,
+      upload_id: UPLOAD_ID,
+    } as Video;
+    const location = {
+      bucket: 'video-originals',
+      key: 'videos/internal-uuid/source',
+    };
+    const cancel = () => service.cancelUpload('user-1', 'abcdefghijk');
+
+    beforeEach(() => {
+      committed = false;
+      repository.findOne.mockResolvedValue({ ...draft });
+      manager.findOne.mockResolvedValue({ ...draft });
+      manager.delete.mockResolvedValue(undefined);
+      storageService.deleteObject.mockResolvedValue(undefined);
+    });
+
+    const expectNothingRemoved = () => {
+      expect(storageService.abortMultipartUpload).not.toHaveBeenCalled();
+      expect(storageService.deleteObject).not.toHaveBeenCalled();
+      expect(manager.delete).not.toHaveBeenCalled();
+    };
+
+    it('should answer 404 without a transaction when the video is not the owner’s', async () => {
+      repository.findOne.mockResolvedValueOnce(null);
+
+      await expect(cancel()).rejects.toBeInstanceOf(VideoNotFoundException);
+
+      expect(repository.manager.transaction).not.toHaveBeenCalled();
+      expectNothingRemoved();
+    });
+
+    it('should lock the video row and answer 404 when it is gone by then', async () => {
+      manager.findOne.mockResolvedValueOnce(null);
+
+      await expect(cancel()).rejects.toBeInstanceOf(VideoNotFoundException);
+
+      expect(manager.findOne).toHaveBeenCalledWith(Video, {
+        where: { id: 'internal-uuid' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expectNothingRemoved();
+    });
+
+    it.each([VideoStatus.PROCESSING, VideoStatus.READY, VideoStatus.ERROR])(
+      'should answer 409 without touching the storage when status is %s',
+      async (status) => {
+        manager.findOne.mockResolvedValueOnce({ ...draft, status });
+
+        await expect(cancel()).rejects.toBeInstanceOf(
+          InvalidVideoStatusException,
+        );
+
+        expectNothingRemoved();
+      },
+    );
+
+    it('should abort the multipart, delete the object and then remove the record', async () => {
+      await expect(cancel()).resolves.toBeUndefined();
+
+      expect(storageService.abortMultipartUpload).toHaveBeenCalledWith(
+        location,
+        UPLOAD_ID,
+      );
+      expect(storageService.deleteObject).toHaveBeenCalledWith(location);
+      expect(manager.delete).toHaveBeenCalledWith(Video, 'internal-uuid');
+      const order = [
+        storageService.abortMultipartUpload,
+        storageService.deleteObject,
+        manager.delete,
+      ].map((mock) => mock.mock.invocationCallOrder[0]);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(committed).toBe(true);
+    });
+
+    it('should treat a multipart that no longer exists as success', async () => {
+      storageService.abortMultipartUpload.mockRejectedValueOnce(
+        new MultipartUploadNotFoundError(new Error('NoSuchUpload')),
+      );
+
+      await expect(cancel()).resolves.toBeUndefined();
+
+      expect(storageService.deleteObject).toHaveBeenCalledWith(location);
+      expect(manager.delete).toHaveBeenCalledWith(Video, 'internal-uuid');
+    });
+
+    it('should keep the record when the abort fails for another reason', async () => {
+      const failure = new Error('minio down');
+      storageService.abortMultipartUpload.mockRejectedValueOnce(failure);
+
+      await expect(cancel()).rejects.toBe(failure);
+
+      expect(storageService.deleteObject).not.toHaveBeenCalled();
+      expect(manager.delete).not.toHaveBeenCalled();
+      expect(committed).toBe(false);
+    });
+
+    it('should keep the record when deleting the object fails', async () => {
+      const failure = new Error('minio down');
+      storageService.deleteObject.mockRejectedValueOnce(failure);
+
+      await expect(cancel()).rejects.toBe(failure);
+
+      expect(manager.delete).not.toHaveBeenCalled();
       expect(committed).toBe(false);
     });
   });
