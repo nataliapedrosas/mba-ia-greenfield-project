@@ -10,7 +10,9 @@ import {
   InvalidVideoStatusException,
   UploadExpiredException,
   UploadSizeMismatchException,
+  VideoJobLockedException,
   VideoNotFoundException,
+  VideoNotReprocessableException,
 } from '../common/exceptions/domain.exception';
 import {
   InvalidPartListError,
@@ -29,8 +31,10 @@ import {
 } from './dto/upload-parts-response.dto';
 import { Video, VideoStatus } from './entities/video.entity';
 import { generatePublicId } from './public-id.util';
+import { VideoJobLockedError } from './video-queue.errors';
 import { VideoQueueService } from './video-queue.service';
 import {
+  PERMANENT_FAILURE_CODES,
   PUBLIC_ID_COLUMN,
   PUBLIC_ID_MAX_ATTEMPTS,
   UPLOAD_PART_SIZE_BYTES,
@@ -228,6 +232,46 @@ export class VideosService {
   }
 
   /**
+   * Queues a new processing of a video that failed for a transient reason.
+   * Checks in order: owner (404), status (409), permanent failure (422),
+   * missing object (422) and locked job (409).
+   *
+   * The job is replaced before the commit: if the previous one is still locked
+   * the rollback keeps the video in `error`.
+   */
+  async reprocess(
+    userId: string,
+    publicId: string,
+  ): Promise<CompleteUploadResponseDto> {
+    const { id } = await this.findOwnedByPublicId(userId, publicId);
+
+    return this.videoRepository.manager.transaction(async (manager) => {
+      const video = await this.lockVideo(manager, id);
+      if (video.status !== VideoStatus.ERROR) {
+        throw new InvalidVideoStatusException();
+      }
+      if (PERMANENT_FAILURE_CODES.has(video.failure_code ?? '')) {
+        throw new VideoNotReprocessableException();
+      }
+      const object = await this.storageService.headObject({
+        bucket: this.storage.bucketOriginals,
+        key: videoSourceKey(video.id),
+      });
+      if (!object) throw new VideoNotReprocessableException();
+
+      await manager.update(Video, video.id, {
+        status: VideoStatus.PROCESSING,
+      });
+      await this.requeueProcessing(video.id);
+      return {
+        id: video.public_id,
+        title: video.title,
+        status: VideoStatus.PROCESSING,
+      };
+    });
+  }
+
+  /**
    * Reads the video again with a row lock held until the transaction ends,
    * because another call may have changed or removed it in the meantime.
    */
@@ -238,6 +282,17 @@ export class VideosService {
     });
     if (!video) throw new VideoNotFoundException();
     return video;
+  }
+
+  private async requeueProcessing(videoId: string): Promise<void> {
+    try {
+      await this.videoQueueService.requeue(videoId);
+    } catch (error) {
+      if (error instanceof VideoJobLockedError) {
+        throw new VideoJobLockedException();
+      }
+      throw error;
+    }
   }
 
   /** A multipart that no longer exists is already aborted. */

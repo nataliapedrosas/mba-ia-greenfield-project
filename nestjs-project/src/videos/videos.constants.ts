@@ -14,6 +14,13 @@ export const UPLOAD_MAX_PART_NUMBER = 96;
 // Validity of the presigned URLs of upload parts.
 export const UPLOAD_PART_URL_EXPIRES_IN_SECONDS = 3600;
 
+// failure_code values that a new processing attempt cannot fix.
+export const PERMANENT_FAILURE_CODES: ReadonlySet<string> = new Set([
+  'UPLOAD_SIZE_MISMATCH',
+  'UNSUPPORTED_MEDIA_FORMAT',
+  'INVALID_MEDIA',
+]);
+
 export const VIDEO_SOURCE_KEY_PREFIX = 'videos';
 
 export const PUBLIC_ID_COLUMN = 'public_id';

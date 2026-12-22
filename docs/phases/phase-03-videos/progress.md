@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 11/16 completed
+**SIs:** 12/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -130,9 +130,18 @@
   - **Risco não medido:** arquivos próximos de 10GB não foram processados (tempo, memória, disco e os limites de timeout). O download do storage continua sem timeout: a **tarefa separada** do cliente S3 (SI-03.9) agora também protege a fila do worker.
 
 ### SI-03.12 — Reprocessamento
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 63 unitários em videos.service.spec.ts (11 novos); 87/87 no E2E videos-upload.e2e-spec.ts (12 novos, Postgres, MinIO e Redis reais); suíte completa 351/351 (npm test) e 139/139 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Sem desvio das ações técnicas. Além do previsto no plano: teste E2E de duas chamadas simultâneas (202 e 409); constante `PERMANENT_FAILURE_CODES` em `videos.constants.ts`.
+  - A resposta reutiliza `CompleteUploadResponseDto` (mesmo formato `{ id, title, status }`); no OpenAPI, o schema aparece com esse nome.
+  - `failure_code` e `failure_message` permanecem gravados enquanto o vídeo volta a `processing` (o Data Model só os anula em `ready`).
+  - O job travado do E2E é real: um `Worker` sem processador faz `getNextJob` e mantém o lock.
+  - **Risco não medido:** o `headObject` e o `requeue` rodam com o lock da linha e uma conexão do banco presos; valem as **tarefas separadas** de timeout do cliente S3 (SI-03.9) e do Redis no produtor (SI-03.8).
+  - Segue o risco do SI-03.11: um vídeo preso em `processing` não é recuperável pelo `reprocess`, que só aceita `error`.
+  - A primeira execução do `npm test` completo foi encerrada pelo Claude Code por pouca memória no host; o jest que sobrou no container foi encerrado e a suíte refeita. A execução que passou levou cerca de 83 min (causa provável, não medida: pouca memória).
+  - `nestjs-worker` reiniciado (ele importa `videos.constants.ts`): conectou ao Redis sem erro, cerca de 4,5 min depois do start.
+  - `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.13 — Autenticação Opcional
 - **Status:** pending

@@ -7,7 +7,9 @@ import {
   InvalidVideoStatusException,
   UploadExpiredException,
   UploadSizeMismatchException,
+  VideoJobLockedException,
   VideoNotFoundException,
+  VideoNotReprocessableException,
 } from '../common/exceptions/domain.exception';
 import storageConfig from '../config/storage.config';
 import {
@@ -21,6 +23,7 @@ import {
   PUBLIC_ID_MAX_ATTEMPTS,
   UPLOAD_PART_SIZE_BYTES,
 } from './videos.constants';
+import { VideoJobLockedError } from './video-queue.errors';
 import { VideoQueueService } from './video-queue.service';
 import { VideosService } from './videos.service';
 
@@ -63,7 +66,7 @@ describe('VideosService', () => {
     headObject: jest.fn(),
     deleteObject: jest.fn(),
   };
-  const videoQueueService = { enqueue: jest.fn() };
+  const videoQueueService = { enqueue: jest.fn(), requeue: jest.fn() };
 
   const dto = (sizeBytes: number): CreateVideoDto => ({
     title: 'My video',
@@ -633,6 +636,135 @@ describe('VideosService', () => {
       await expect(cancel()).rejects.toBe(failure);
 
       expect(manager.delete).not.toHaveBeenCalled();
+      expect(committed).toBe(false);
+    });
+  });
+
+  describe('reprocess', () => {
+    const failed = {
+      id: 'internal-uuid',
+      public_id: 'abcdefghijk',
+      title: 'My video',
+      status: VideoStatus.ERROR,
+      failure_code: 'PROCESSING_RETRIES_EXHAUSTED',
+    } as Video;
+    const reprocess = () => service.reprocess('user-1', 'abcdefghijk');
+
+    beforeEach(() => {
+      committed = false;
+      repository.findOne.mockResolvedValue({ ...failed });
+      manager.findOne.mockResolvedValue({ ...failed });
+      manager.update.mockResolvedValue(undefined);
+      storageService.headObject.mockResolvedValue({ size: 1000 });
+      videoQueueService.requeue.mockResolvedValue(undefined);
+    });
+
+    const expectNothingQueued = () => {
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(videoQueueService.requeue).not.toHaveBeenCalled();
+      expect(committed).toBe(false);
+    };
+
+    it('should answer 404 without a transaction when the video is not the owner’s', async () => {
+      repository.findOne.mockResolvedValueOnce(null);
+
+      await expect(reprocess()).rejects.toBeInstanceOf(VideoNotFoundException);
+
+      expect(repository.manager.transaction).not.toHaveBeenCalled();
+      expect(storageService.headObject).not.toHaveBeenCalled();
+      expectNothingQueued();
+    });
+
+    it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.READY])(
+      'should answer 409 before looking at the failure when status is %s',
+      async (status) => {
+        manager.findOne.mockResolvedValueOnce({
+          ...failed,
+          status,
+          failure_code: 'INVALID_MEDIA',
+        });
+
+        await expect(reprocess()).rejects.toBeInstanceOf(
+          InvalidVideoStatusException,
+        );
+
+        expect(storageService.headObject).not.toHaveBeenCalled();
+        expectNothingQueued();
+      },
+    );
+
+    it.each([
+      'UPLOAD_SIZE_MISMATCH',
+      'UNSUPPORTED_MEDIA_FORMAT',
+      'INVALID_MEDIA',
+    ])(
+      'should refuse the permanent failure %s without any I/O',
+      async (failureCode) => {
+        manager.findOne.mockResolvedValueOnce({
+          ...failed,
+          failure_code: failureCode,
+        });
+
+        await expect(reprocess()).rejects.toBeInstanceOf(
+          VideoNotReprocessableException,
+        );
+
+        expect(storageService.headObject).not.toHaveBeenCalled();
+        expectNothingQueued();
+      },
+    );
+
+    it('should refuse when the object is gone from storage', async () => {
+      storageService.headObject.mockResolvedValueOnce(null);
+
+      await expect(reprocess()).rejects.toBeInstanceOf(
+        VideoNotReprocessableException,
+      );
+
+      expectNothingQueued();
+    });
+
+    it('should lock the row, mark as processing and then requeue', async () => {
+      await expect(reprocess()).resolves.toEqual({
+        id: 'abcdefghijk',
+        title: 'My video',
+        status: VideoStatus.PROCESSING,
+      });
+
+      expect(manager.findOne).toHaveBeenCalledWith(Video, {
+        where: { id: 'internal-uuid' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(storageService.headObject).toHaveBeenCalledWith({
+        bucket: 'video-originals',
+        key: 'videos/internal-uuid/source',
+      });
+      expect(manager.update).toHaveBeenCalledWith(Video, 'internal-uuid', {
+        status: VideoStatus.PROCESSING,
+      });
+      expect(videoQueueService.requeue).toHaveBeenCalledWith('internal-uuid');
+      expect(manager.update.mock.invocationCallOrder[0]).toBeLessThan(
+        videoQueueService.requeue.mock.invocationCallOrder[0],
+      );
+      expect(committed).toBe(true);
+    });
+
+    it('should roll back and answer VIDEO_JOB_LOCKED when the job is locked', async () => {
+      videoQueueService.requeue.mockRejectedValueOnce(
+        new VideoJobLockedError('internal-uuid', new Error('locked')),
+      );
+
+      await expect(reprocess()).rejects.toBeInstanceOf(VideoJobLockedException);
+
+      expect(committed).toBe(false);
+    });
+
+    it('should roll back and keep any other queue error', async () => {
+      const failure = new Error('redis down');
+      videoQueueService.requeue.mockRejectedValueOnce(failure);
+
+      await expect(reprocess()).rejects.toBe(failure);
+
       expect(committed).toBe(false);
     });
   });

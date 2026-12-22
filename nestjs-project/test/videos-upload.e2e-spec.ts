@@ -2,7 +2,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
-import { Queue } from 'bullmq';
+import { Queue, UnrecoverableError, Worker } from 'bullmq';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource, Repository } from 'typeorm';
@@ -763,5 +763,195 @@ describe('Video upload (e2e)', () => {
         ).resolves.toHaveLength(1);
       },
     );
+  });
+
+  describe('reprocessing', () => {
+    const content = Buffer.from('video-bytes');
+    let worker: Worker | undefined;
+
+    const reprocess = (id: string, token: string | null = accessToken) => {
+      const req = request(app.getHttpServer()).post(`/videos/${id}/reprocess`);
+      if (token) req.set('Authorization', `Bearer ${token}`);
+      return req;
+    };
+    const errorOf = (res: { body: unknown }) =>
+      (res.body as { error: string }).error;
+    const workerOptions = () => ({
+      connection: queue.opts.connection,
+      prefix: queue.opts.prefix,
+    });
+
+    /** Uploaded and completed video, then marked as failed with its job waiting. */
+    const failedVideo = async (
+      failureCode = 'PROCESSING_RETRIES_EXHAUSTED',
+    ) => {
+      const started = await post({
+        ...validBody,
+        sizeBytes: content.length,
+      }).expect(201);
+      const id = (started.body as StartUploadBody).id!;
+      const urls = await request(app.getHttpServer())
+        .post(`/videos/${id}/upload/part-urls`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ partNumbers: [1] })
+        .expect(200);
+      const sent = await putPresignedPart(
+        (urls.body as PartUrlsBody).parts[0].url,
+        content,
+      );
+      expect(sent.status).toBe(200);
+      await request(app.getHttpServer())
+        .post(`/videos/${id}/upload/complete`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ parts: [{ partNumber: 1, etag: sent.etag }] })
+        .expect(202);
+      const video = await videoRepository.findOneByOrFail({ public_id: id });
+      await videoRepository.update(
+        { id: video.id },
+        { status: VideoStatus.ERROR, failure_code: failureCode },
+      );
+      return {
+        id,
+        videoId: video.id,
+        location: {
+          bucket: 'video-originals',
+          key: videoSourceKey(video.id),
+        },
+      };
+    };
+
+    /** Runs the waiting job until it stays in the queue as failed. */
+    const failJob = async () => {
+      const failing = new Worker(
+        queue.name,
+        () => Promise.reject(new UnrecoverableError('broken')),
+        workerOptions(),
+      );
+      worker = failing;
+      await new Promise((resolve) => failing.once('failed', resolve));
+      await failing.close();
+    };
+
+    const statusOf = async (videoId: string) =>
+      (await videoRepository.findOneByOrFail({ id: videoId })).status;
+
+    beforeEach(async () => {
+      await queue.obliterate({ force: true });
+    });
+
+    afterEach(async () => {
+      await worker?.close();
+      worker = undefined;
+    });
+
+    afterAll(async () => {
+      await queue.obliterate({ force: true });
+    });
+
+    it('should return 202 processing and replace the failed job with a new one', async () => {
+      const { id, videoId } = await failedVideo();
+      await failJob();
+      expect((await queue.getJob(videoId))?.attemptsMade).toBe(1);
+
+      const res = await reprocess(id).expect(202);
+
+      expect(res.body).toEqual({
+        id,
+        title: 'My video',
+        status: 'processing',
+      });
+      expect(await statusOf(videoId)).toBe(VideoStatus.PROCESSING);
+      const job = await queue.getJob(videoId);
+      expect(job?.attemptsMade).toBe(0);
+      expect(await job?.getState()).toBe('waiting');
+      expect(await queue.getJobCounts('waiting', 'failed')).toEqual({
+        waiting: 1,
+        failed: 0,
+      });
+    });
+
+    it('should accept only one of two simultaneous calls', async () => {
+      const { id, videoId } = await failedVideo();
+      await failJob();
+
+      const responses = await Promise.all([reprocess(id), reprocess(id)]);
+
+      expect(responses.map((res) => res.status).sort()).toEqual([202, 409]);
+      expect(await statusOf(videoId)).toBe(VideoStatus.PROCESSING);
+      expect(await queue.getJobCounts('waiting')).toEqual({ waiting: 1 });
+    });
+
+    it('should return 404 for an unknown video and for another user', async () => {
+      const { id, videoId } = await failedVideo();
+      const otherToken = await registerAndLogin('other@example.com');
+
+      expect(errorOf(await reprocess(id, otherToken).expect(404))).toBe(
+        'VIDEO_NOT_FOUND',
+      );
+      await reprocess('doesnotexist').expect(404);
+
+      expect(await statusOf(videoId)).toBe(VideoStatus.ERROR);
+    });
+
+    it('should return 401 without a token', async () => {
+      await reprocess('doesnotexist', null).expect(401);
+    });
+
+    it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.READY])(
+      'should return 409 INVALID_VIDEO_STATUS when the video status is %s',
+      async (status) => {
+        const { id, videoId } = await failedVideo();
+        await videoRepository.update({ id: videoId }, { status });
+
+        const res = await reprocess(id).expect(409);
+
+        expect(errorOf(res)).toBe('INVALID_VIDEO_STATUS');
+        expect(await statusOf(videoId)).toBe(status);
+      },
+    );
+
+    it.each([
+      'UPLOAD_SIZE_MISMATCH',
+      'UNSUPPORTED_MEDIA_FORMAT',
+      'INVALID_MEDIA',
+    ])(
+      'should return 422 for the permanent failure %s',
+      async (failureCode) => {
+        const { id, videoId } = await failedVideo(failureCode);
+
+        const res = await reprocess(id).expect(422);
+
+        expect(errorOf(res)).toBe('VIDEO_NOT_REPROCESSABLE');
+        expect(await statusOf(videoId)).toBe(VideoStatus.ERROR);
+      },
+    );
+
+    it('should return 422 when the object is gone from storage', async () => {
+      const { id, videoId, location } = await failedVideo();
+      await storage.deleteObject(location);
+      await queue.obliterate({ force: true });
+
+      const res = await reprocess(id).expect(422);
+
+      expect(errorOf(res)).toBe('VIDEO_NOT_REPROCESSABLE');
+      expect(await statusOf(videoId)).toBe(VideoStatus.ERROR);
+      expect(await queue.getJob(videoId)).toBeUndefined();
+    });
+
+    it('should return 409 VIDEO_JOB_LOCKED and keep the video in error', async () => {
+      const { id, videoId } = await failedVideo();
+      // Fetching the job by hand leaves it locked, as if a worker held it.
+      worker = new Worker(queue.name, null, workerOptions());
+      expect((await worker.getNextJob('lock-token'))?.id).toBe(videoId);
+
+      const res = await reprocess(id).expect(409);
+
+      expect(errorOf(res)).toBe('VIDEO_JOB_LOCKED');
+      expect(await statusOf(videoId)).toBe(VideoStatus.ERROR);
+      expect(await queue.getJobCounts('active', 'waiting')).toEqual({
+        active: 1,
+        waiting: 0,
+      });
+    });
   });
 });

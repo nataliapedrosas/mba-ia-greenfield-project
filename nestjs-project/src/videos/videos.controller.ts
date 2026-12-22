@@ -219,6 +219,52 @@ export class VideosController {
     return this.videosService.completeUpload(user.sub, id, dto);
   }
 
+  @Post(':id/reprocess')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Reprocess a failed video',
+    description:
+      'Queues the processing again for a video that failed for a transient reason and still has its uploaded file.',
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'Processing queued again',
+    type: CompleteUploadResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid access token',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or owned by another user',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Video is not in error, or its previous processing job is still locked',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 422,
+    description: 'Permanent failure, or the uploaded file no longer exists',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Too many requests',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async reprocess(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+  ): Promise<CompleteUploadResponseDto> {
+    return this.videosService.reprocess(user.sub, id);
+  }
+
   @Delete(':id/upload')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth('access-token')
