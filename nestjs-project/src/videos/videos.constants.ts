@@ -8,6 +8,12 @@ export const VIDEO_MAX_SIZE_BYTES = 10_000_000_000;
 // 100 MiB: the largest upload then takes 96 parts, under the S3 limit of 10000.
 export const UPLOAD_PART_SIZE_BYTES = 104_857_600;
 
+// Parts of the largest upload (10 GB / 100 MiB).
+export const UPLOAD_MAX_PART_NUMBER = 96;
+
+// Validity of the presigned URLs of upload parts.
+export const UPLOAD_PART_URL_EXPIRES_IN_SECONDS = 3600;
+
 export const VIDEO_SOURCE_KEY_PREFIX = 'videos';
 
 export const PUBLIC_ID_COLUMN = 'public_id';

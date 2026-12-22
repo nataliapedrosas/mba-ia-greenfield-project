@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 6/16 completed
+**SIs:** 7/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -65,9 +65,15 @@
   - `nestjs-worker` não reiniciado: nada que o worker usa foi alterado (`bull.config`, `queue.config`, constantes da fila).
 
 ### SI-03.7 — Retomada do Upload
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 27 unitários em videos.service.spec.ts (14 novos); 7 de integração em videos.service.integration-spec.ts (4 novos, Postgres e MinIO reais, com upload real de uma parte pela URL assinada); 41/41 no E2E videos-upload.e2e-spec.ts (22 novos); suíte completa 222/222 (npm test) e 93/93 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Além do previsto no plano: teste de integração do serviço (o plano lista só unit e E2E para este SI, mas o pedido exigiu integração com Postgres e MinIO reais); `dto/upload-parts-response.dto.ts` (response DTOs com `@ApiProperty`); `src/test/put-presigned-part.ts`, helper compartilhado de integração e E2E; constantes `UPLOAD_MAX_PART_NUMBER` e `UPLOAD_PART_URL_EXPIRES_IN_SECONDS` em `videos.constants.ts`.
+  - O override de `STORAGE_PUBLIC_ENDPOINT` para `http://minio:9000` em `test/setup-env.ts` (IC-5) funciona: nos testes a URL assinada já sai com `minio:9000`, alcançável de dentro do container. Uma versão anterior deste SI contornava a rede no helper por suposição de que a URL saía com `localhost:9000`; isso não foi medido e estava errado. O helper `src/test/put-presigned-part.ts` agora faz o PUT direto na URL assinada.
+  - `findOwnedByPublicId` é público no `VideosService` para o `reprocess` (SI-03.12) reutilizar; a restrição ao dono é feita na consulta (`channel.user_id`), então vídeo de outro usuário e inexistente são indistinguíveis (404), inclusive quando não está em `draft`.
+  - `ListParts` só é chamado em `draft`; qualquer erro que não seja `MultipartUploadNotFoundError` propaga sem virar 410.
+  - `openapi.json` não foi regenerado: o export do contrato é do SI-03.16. As rotas já têm os decorators do OpenAPI.
+  - O `prettier --write` rodado na pasta `videos` alterou só o fim de linha de `video.entity.ts`; o arquivo foi restaurado com `git checkout`.
 
 ### SI-03.8 — Conclusão do Upload
 - **Status:** pending

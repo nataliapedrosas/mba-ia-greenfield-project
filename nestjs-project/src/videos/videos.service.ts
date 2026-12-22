@@ -5,16 +5,28 @@ import { Repository } from 'typeorm';
 import { ChannelsService } from '../channels/channels.service';
 import { isPgUniqueViolationOnColumn } from '../common/database/pg-errors.util';
 import storageConfig from '../config/storage.config';
+import {
+  InvalidVideoStatusException,
+  UploadExpiredException,
+  VideoNotFoundException,
+} from '../common/exceptions/domain.exception';
+import { MultipartUploadNotFoundError } from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
-import type { ObjectLocation } from '../storage/storage.types';
+import type { ObjectLocation, UploadedPart } from '../storage/storage.types';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
+import { PartUrlsDto } from './dto/part-urls.dto';
+import {
+  PartUrlsResponseDto,
+  UploadedPartsResponseDto,
+} from './dto/upload-parts-response.dto';
 import { Video, VideoStatus } from './entities/video.entity';
 import { generatePublicId } from './public-id.util';
 import {
   PUBLIC_ID_COLUMN,
   PUBLIC_ID_MAX_ATTEMPTS,
   UPLOAD_PART_SIZE_BYTES,
+  UPLOAD_PART_URL_EXPIRES_IN_SECONDS,
   videoSourceKey,
 } from './videos.constants';
 import { randomUUID } from 'node:crypto';
@@ -78,6 +90,83 @@ export class VideosService {
       partSize: UPLOAD_PART_SIZE_BYTES,
       partCount: Math.ceil(dto.sizeBytes / UPLOAD_PART_SIZE_BYTES),
     };
+  }
+
+  /** Finds a video by public ID; a video of another owner is reported as missing. */
+  async findOwnedByPublicId(userId: string, publicId: string): Promise<Video> {
+    const video = await this.videoRepository.findOne({
+      where: { public_id: publicId, channel: { user_id: userId } },
+    });
+    if (!video) throw new VideoNotFoundException();
+    return video;
+  }
+
+  /** Signs the requested parts of an open upload, valid for 1h. */
+  async createPartUrls(
+    userId: string,
+    publicId: string,
+    dto: PartUrlsDto,
+  ): Promise<PartUrlsResponseDto> {
+    const { video, location } = await this.loadOpenUpload(userId, publicId);
+
+    const parts = await Promise.all(
+      dto.partNumbers.map(async (partNumber) => ({
+        partNumber,
+        ...(await this.storageService.createPartUploadUrl(
+          location,
+          video.upload_id,
+          partNumber,
+          UPLOAD_PART_URL_EXPIRES_IN_SECONDS,
+        )),
+      })),
+    );
+    return { parts };
+  }
+
+  /** Lists the parts already stored for an open upload, in ascending order. */
+  async listUploadedParts(
+    userId: string,
+    publicId: string,
+  ): Promise<UploadedPartsResponseDto> {
+    const { parts } = await this.loadOpenUpload(userId, publicId);
+    return {
+      parts: [...parts].sort((a, b) => a.partNumber - b.partNumber),
+    };
+  }
+
+  /**
+   * Checks in order: owner (404), status (409), existence of the multipart (410).
+   * ListParts is only called for drafts, the only status that has a multipart.
+   */
+  private async loadOpenUpload(
+    userId: string,
+    publicId: string,
+  ): Promise<{
+    video: Video;
+    location: ObjectLocation;
+    parts: UploadedPart[];
+  }> {
+    const video = await this.findOwnedByPublicId(userId, publicId);
+    if (video.status !== VideoStatus.DRAFT) {
+      throw new InvalidVideoStatusException();
+    }
+
+    const location: ObjectLocation = {
+      bucket: this.storage.bucketOriginals,
+      key: videoSourceKey(video.id),
+    };
+    try {
+      const parts = await this.storageService.listParts(
+        location,
+        video.upload_id,
+      );
+      return { video, location, parts };
+    } catch (error) {
+      if (error instanceof MultipartUploadNotFoundError) {
+        throw new UploadExpiredException();
+      }
+      throw error;
+    }
   }
 
   /** Retries with a new public ID when it collides with an existing one. */

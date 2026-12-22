@@ -4,6 +4,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { VerificationToken } from '../auth/entities/verification-token.entity';
+import {
+  InvalidVideoStatusException,
+  UploadExpiredException,
+  VideoNotFoundException,
+} from '../common/exceptions/domain.exception';
 import { ChannelsModule } from '../channels/channels.module';
 import { Channel } from '../channels/entities/channel.entity';
 import storageConfig from '../config/storage.config';
@@ -13,6 +18,7 @@ import {
   cleanAllTables,
   createTestDataSource,
 } from '../test/create-test-data-source';
+import { putPresignedPart } from '../test/put-presigned-part';
 import { User } from '../users/entities/user.entity';
 import { Video, VideoStatus } from './entities/video.entity';
 import { VideosService } from './videos.service';
@@ -139,5 +145,89 @@ describe('VideosService (integration, Postgres + MinIO)', () => {
     // The multipart is gone: listing its parts fails.
     await expect(storage.listParts(location, uploadId)).rejects.toThrow();
     jest.restoreAllMocks();
+  });
+
+  describe('upload resumption', () => {
+    const startDraft = (sizeBytes = 1000) =>
+      service.startUpload(user.id, {
+        title: 'Resumable',
+        mimeType: 'video/mp4',
+        sizeBytes,
+      });
+
+    it('should find the video by public id only for its owner', async () => {
+      const { id } = await startDraft();
+      const stranger = await dataSource
+        .getRepository(User)
+        .save({ email: 'stranger@example.com', password: 'hashed' });
+      await dataSource.getRepository(Channel).save({
+        name: 'Stranger',
+        nickname: 'stranger',
+        user_id: stranger.id,
+      });
+
+      const found = await service.findOwnedByPublicId(user.id, id);
+
+      expect(found.public_id).toBe(id);
+      await expect(
+        service.findOwnedByPublicId(stranger.id, id),
+      ).rejects.toBeInstanceOf(VideoNotFoundException);
+      await expect(
+        service.findOwnedByPublicId(user.id, 'doesnotexist'),
+      ).rejects.toBeInstanceOf(VideoNotFoundException);
+    });
+
+    it('should issue a URL that uploads a real part, then list it', async () => {
+      const { id } = await startDraft();
+
+      const { parts } = await service.createPartUrls(user.id, id, {
+        partNumbers: [1],
+      });
+      const sent = await putPresignedPart(parts[0].url, Buffer.from('abc'));
+
+      expect(sent.status).toBe(200);
+      const listed = await service.listUploadedParts(user.id, id);
+      expect(listed.parts).toEqual([
+        { partNumber: 1, etag: sent.etag, size: 3 },
+      ]);
+      expect(parts[0].expiresAt.getTime() - Date.now()).toBeGreaterThan(
+        55 * 60 * 1000,
+      );
+    });
+
+    it('should reject a non-draft video before asking the storage', async () => {
+      const { id } = await startDraft();
+      await videoRepository.update(
+        { public_id: id },
+        { status: VideoStatus.PROCESSING },
+      );
+      const listParts = jest.spyOn(storage, 'listParts');
+
+      await expect(
+        service.listUploadedParts(user.id, id),
+      ).rejects.toBeInstanceOf(InvalidVideoStatusException);
+      await expect(
+        service.createPartUrls(user.id, id, { partNumbers: [1] }),
+      ).rejects.toBeInstanceOf(InvalidVideoStatusException);
+
+      expect(listParts).not.toHaveBeenCalled();
+      jest.restoreAllMocks();
+    });
+
+    it('should answer upload expired once the multipart is gone from MinIO', async () => {
+      const { id } = await startDraft();
+      const video = await videoRepository.findOneByOrFail({ public_id: id });
+      await storage.abortMultipartUpload(
+        { bucket: config.bucketOriginals, key: videoSourceKey(video.id) },
+        video.upload_id,
+      );
+
+      await expect(
+        service.listUploadedParts(user.id, id),
+      ).rejects.toBeInstanceOf(UploadExpiredException);
+      await expect(
+        service.createPartUrls(user.id, id, { partNumbers: [1] }),
+      ).rejects.toBeInstanceOf(UploadExpiredException);
+    });
   });
 });

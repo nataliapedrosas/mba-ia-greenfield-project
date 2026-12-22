@@ -11,7 +11,8 @@ import { ValidationExceptionFilter } from '../src/common/filters/validation-exce
 import { MailService } from '../src/mail/mail.service';
 import { StorageService } from '../src/storage/storage.service';
 import { cleanAllTables } from '../src/test/create-test-data-source';
-import { Video } from '../src/videos/entities/video.entity';
+import { putPresignedPart } from '../src/test/put-presigned-part';
+import { Video, VideoStatus } from '../src/videos/entities/video.entity';
 import { videoSourceKey } from '../src/videos/videos.constants';
 
 interface StartUploadBody {
@@ -24,7 +25,19 @@ interface StartUploadBody {
   error?: string;
 }
 
-describe('POST /videos (e2e)', () => {
+interface PartUrlsBody {
+  parts: { partNumber: number; url: string; expiresAt: string }[];
+  error?: string;
+}
+
+interface UploadedPartsBody {
+  parts: { partNumber: number; etag: string; size: number }[];
+  error?: string;
+}
+
+const unquote = (etag: string) => etag.replace(/"/g, '');
+
+describe('Video upload (e2e)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
   let videoRepository: Repository<Video>;
@@ -208,5 +221,198 @@ describe('POST /videos (e2e)', () => {
     }
 
     await post(validBody).expect(429);
+  });
+
+  describe('upload resumption', () => {
+    let otherToken: string;
+
+    const startDraft = async (token = accessToken): Promise<string> => {
+      const res = await post(validBody, token).expect(201);
+      return (res.body as StartUploadBody).id!;
+    };
+    const partUrls = (
+      id: string,
+      body: object,
+      token: string | null = accessToken,
+    ) => {
+      const req = request(app.getHttpServer()).post(
+        `/videos/${id}/upload/part-urls`,
+      );
+      if (token) req.set('Authorization', `Bearer ${token}`);
+      return req.send(body);
+    };
+    const listParts = (id: string, token: string | null = accessToken) => {
+      const req = request(app.getHttpServer()).get(
+        `/videos/${id}/upload/parts`,
+      );
+      if (token) req.set('Authorization', `Bearer ${token}`);
+      return req;
+    };
+    const abortMultipart = async (publicId: string) => {
+      const video = await videoRepository.findOneByOrFail({
+        public_id: publicId,
+      });
+      await storage.abortMultipartUpload(
+        { bucket: 'video-originals', key: videoSourceKey(video.id) },
+        video.upload_id,
+      );
+    };
+
+    beforeEach(async () => {
+      otherToken = await registerAndLogin('other@example.com');
+      throttlerStorage.storage.clear();
+    });
+
+    it('should issue one usable URL per part and list the uploaded part', async () => {
+      const id = await startDraft();
+
+      const res = await partUrls(id, { partNumbers: [2, 1] }).expect(200);
+
+      const body = res.body as PartUrlsBody;
+      expect(body.parts.map((p) => p.partNumber)).toEqual([2, 1]);
+      for (const part of body.parts) {
+        const remaining = new Date(part.expiresAt).getTime() - Date.now();
+        expect(remaining).toBeGreaterThan(55 * 60 * 1000);
+        expect(remaining).toBeLessThanOrEqual(60 * 60 * 1000);
+      }
+      const sent = await putPresignedPart(
+        body.parts[1].url,
+        Buffer.from('hello'),
+      );
+      expect(sent.status).toBe(200);
+
+      const listed = await listParts(id).expect(200);
+      expect((listed.body as UploadedPartsBody).parts).toEqual([
+        { partNumber: 1, etag: expect.any(String) as string, size: 5 },
+      ]);
+      expect(unquote((listed.body as UploadedPartsBody).parts[0].etag)).toBe(
+        unquote(sent.etag),
+      );
+    });
+
+    it('should list the uploaded parts in ascending order of partNumber', async () => {
+      const id = await startDraft();
+      const urls = (
+        (await partUrls(id, { partNumbers: [3, 1, 2] }).expect(200))
+          .body as PartUrlsBody
+      ).parts;
+      for (const part of urls) {
+        const sent = await putPresignedPart(
+          part.url,
+          Buffer.from(`part-${part.partNumber}`),
+        );
+        expect(sent.status).toBe(200);
+      }
+
+      const res = await listParts(id).expect(200);
+
+      expect(
+        (res.body as UploadedPartsBody).parts.map((p) => p.partNumber),
+      ).toEqual([1, 2, 3]);
+    });
+
+    it('should list no parts for a draft with nothing uploaded', async () => {
+      const id = await startDraft();
+
+      const res = await listParts(id).expect(200);
+
+      expect(res.body).toEqual({ parts: [] });
+    });
+
+    it.each([
+      ['missing partNumbers', {}],
+      ['partNumbers not an array', { partNumbers: 1 }],
+      ['empty partNumbers', { partNumbers: [] }],
+      ['partNumber zero', { partNumbers: [0] }],
+      ['partNumber above 96', { partNumbers: [97] }],
+      ['partNumber not an integer', { partNumbers: [1.5] }],
+      ['partNumber as a string', { partNumbers: ['1'] }],
+      ['repeated partNumber', { partNumbers: [1, 1] }],
+      [
+        'more than 96 items',
+        { partNumbers: Array.from({ length: 97 }, (_, i) => i) },
+      ],
+      ['unknown field', { partNumbers: [1], extra: true }],
+    ])('should return 400 for %s', async (_name, body) => {
+      const id = await startDraft();
+
+      const res = await partUrls(id, body).expect(400);
+
+      expect((res.body as PartUrlsBody).error).toBe('VALIDATION_ERROR');
+    });
+
+    it('should accept all 96 part numbers', async () => {
+      const id = await startDraft();
+
+      const res = await partUrls(id, {
+        partNumbers: Array.from({ length: 96 }, (_, i) => i + 1),
+      }).expect(200);
+
+      expect((res.body as PartUrlsBody).parts).toHaveLength(96);
+    });
+
+    it('should return 401 without a token on both routes', async () => {
+      const id = await startDraft();
+
+      await partUrls(id, { partNumbers: [1] }, null).expect(401);
+      await listParts(id, null).expect(401);
+    });
+
+    it('should return 404 for a video of another user on both routes', async () => {
+      const id = await startDraft();
+
+      const urls = await partUrls(id, { partNumbers: [1] }, otherToken).expect(
+        404,
+      );
+      const parts = await listParts(id, otherToken).expect(404);
+
+      expect((urls.body as { error: string }).error).toBe('VIDEO_NOT_FOUND');
+      expect((parts.body as { error: string }).error).toBe('VIDEO_NOT_FOUND');
+    });
+
+    it('should return 404 for an unknown video on both routes', async () => {
+      await partUrls('doesnotexist', { partNumbers: [1] }).expect(404);
+      await listParts('doesnotexist').expect(404);
+    });
+
+    it('should answer 404, not 409, to another user when the video is not a draft', async () => {
+      const id = await startDraft();
+      await videoRepository.update(
+        { public_id: id },
+        { status: VideoStatus.PROCESSING },
+      );
+
+      await partUrls(id, { partNumbers: [1] }, otherToken).expect(404);
+      await listParts(id, otherToken).expect(404);
+    });
+
+    it.each([VideoStatus.PROCESSING, VideoStatus.READY, VideoStatus.ERROR])(
+      'should return 409 on both routes when the video status is %s',
+      async (status) => {
+        const id = await startDraft();
+        await videoRepository.update({ public_id: id }, { status });
+
+        const urls = await partUrls(id, { partNumbers: [1] }).expect(409);
+        const parts = await listParts(id).expect(409);
+
+        expect((urls.body as { error: string }).error).toBe(
+          'INVALID_VIDEO_STATUS',
+        );
+        expect((parts.body as { error: string }).error).toBe(
+          'INVALID_VIDEO_STATUS',
+        );
+      },
+    );
+
+    it('should return 410 on both routes after the multipart is aborted', async () => {
+      const id = await startDraft();
+      await abortMultipart(id);
+
+      const urls = await partUrls(id, { partNumbers: [1] }).expect(410);
+      const parts = await listParts(id).expect(410);
+
+      expect((urls.body as { error: string }).error).toBe('UPLOAD_EXPIRED');
+      expect((parts.body as { error: string }).error).toBe('UPLOAD_EXPIRED');
+    });
   });
 });

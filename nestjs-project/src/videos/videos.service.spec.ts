@@ -2,7 +2,13 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError } from 'typeorm';
 import { ChannelsService } from '../channels/channels.service';
+import {
+  InvalidVideoStatusException,
+  UploadExpiredException,
+  VideoNotFoundException,
+} from '../common/exceptions/domain.exception';
 import storageConfig from '../config/storage.config';
+import { MultipartUploadNotFoundError } from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
 import type { CreateVideoDto } from './dto/create-video.dto';
 import { Video, VideoStatus } from './entities/video.entity';
@@ -28,11 +34,14 @@ describe('VideosService', () => {
   const repository = {
     create: jest.fn((data: Partial<Video>) => data as Video),
     save: jest.fn((video: Video) => Promise.resolve(video)),
+    findOne: jest.fn(),
   };
   const channelsService = { findByUserId: jest.fn() };
   const storageService = {
     createMultipartUpload: jest.fn(),
     abortMultipartUpload: jest.fn(),
+    listParts: jest.fn(),
+    createPartUploadUrl: jest.fn(),
   };
 
   const dto = (sizeBytes: number): CreateVideoDto => ({
@@ -163,6 +172,142 @@ describe('VideosService', () => {
       );
 
       expect(storageService.createMultipartUpload).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('upload resumption', () => {
+    const draft = {
+      id: 'internal-uuid',
+      public_id: 'abcdefghijk',
+      status: VideoStatus.DRAFT,
+      upload_id: UPLOAD_ID,
+    } as Video;
+
+    beforeEach(() => {
+      repository.findOne.mockResolvedValue(draft);
+      storageService.listParts.mockResolvedValue([]);
+      storageService.createPartUploadUrl.mockImplementation(
+        (_location: unknown, _uploadId: string, partNumber: number) =>
+          Promise.resolve({
+            url: `https://signed/${partNumber}`,
+            expiresAt: new Date('2030-01-01T01:00:00.000Z'),
+          }),
+      );
+    });
+
+    describe('findOwnedByPublicId', () => {
+      it('should look the video up by public id restricted to the owner', async () => {
+        await service.findOwnedByPublicId('user-1', 'abcdefghijk');
+
+        expect(repository.findOne).toHaveBeenCalledWith({
+          where: { public_id: 'abcdefghijk', channel: { user_id: 'user-1' } },
+        });
+      });
+
+      it('should throw VIDEO_NOT_FOUND when there is no video for the owner', async () => {
+        repository.findOne.mockResolvedValueOnce(null);
+
+        await expect(
+          service.findOwnedByPublicId('user-1', 'abcdefghijk'),
+        ).rejects.toBeInstanceOf(VideoNotFoundException);
+      });
+    });
+
+    describe.each([
+      [
+        'createPartUrls',
+        () =>
+          service.createPartUrls('user-1', 'abcdefghijk', { partNumbers: [1] }),
+      ],
+      [
+        'listUploadedParts',
+        () => service.listUploadedParts('user-1', 'abcdefghijk'),
+      ],
+    ])('%s checks', (_name, call) => {
+      it('should answer 404 before touching the storage when the video is not the owner’s', async () => {
+        repository.findOne.mockResolvedValueOnce(null);
+
+        await expect(call()).rejects.toBeInstanceOf(VideoNotFoundException);
+
+        expect(storageService.listParts).not.toHaveBeenCalled();
+      });
+
+      it.each([VideoStatus.PROCESSING, VideoStatus.READY, VideoStatus.ERROR])(
+        'should answer 409 without listParts when status is %s',
+        async (status) => {
+          repository.findOne.mockResolvedValueOnce({ ...draft, status });
+
+          await expect(call()).rejects.toBeInstanceOf(
+            InvalidVideoStatusException,
+          );
+
+          expect(storageService.listParts).not.toHaveBeenCalled();
+          expect(storageService.createPartUploadUrl).not.toHaveBeenCalled();
+        },
+      );
+
+      it('should answer 410 when the multipart no longer exists', async () => {
+        storageService.listParts.mockRejectedValueOnce(
+          new MultipartUploadNotFoundError(new Error('NoSuchUpload')),
+        );
+
+        await expect(call()).rejects.toBeInstanceOf(UploadExpiredException);
+      });
+
+      it('should propagate other storage errors', async () => {
+        const failure = new Error('minio down');
+        storageService.listParts.mockRejectedValueOnce(failure);
+
+        await expect(call()).rejects.toBe(failure);
+      });
+    });
+
+    describe('createPartUrls', () => {
+      it('should sign each requested part for 1 hour at the video source key', async () => {
+        const result = await service.createPartUrls('user-1', 'abcdefghijk', {
+          partNumbers: [3, 1],
+        });
+
+        const location = {
+          bucket: 'video-originals',
+          key: 'videos/internal-uuid/source',
+        };
+        expect(storageService.listParts).toHaveBeenCalledWith(
+          location,
+          UPLOAD_ID,
+        );
+        expect(storageService.createPartUploadUrl).toHaveBeenCalledWith(
+          location,
+          UPLOAD_ID,
+          3,
+          3600,
+        );
+        expect(result.parts.map((p) => p.partNumber)).toEqual([3, 1]);
+        expect(result.parts[0]).toEqual({
+          partNumber: 3,
+          url: 'https://signed/3',
+          expiresAt: new Date('2030-01-01T01:00:00.000Z'),
+        });
+      });
+    });
+
+    describe('listUploadedParts', () => {
+      it('should return the parts in ascending order of partNumber', async () => {
+        storageService.listParts.mockResolvedValueOnce([
+          { partNumber: 3, etag: '"c"', size: 30 },
+          { partNumber: 1, etag: '"a"', size: 10 },
+          { partNumber: 2, etag: '"b"', size: 20 },
+        ]);
+
+        const result = await service.listUploadedParts('user-1', 'abcdefghijk');
+
+        expect(result.parts.map((p) => p.partNumber)).toEqual([1, 2, 3]);
+        expect(result.parts[0]).toEqual({
+          partNumber: 1,
+          etag: '"a"',
+          size: 10,
+        });
+      });
     });
   });
 });
