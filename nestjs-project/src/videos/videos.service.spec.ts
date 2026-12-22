@@ -3,12 +3,17 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError } from 'typeorm';
 import { ChannelsService } from '../channels/channels.service';
 import {
+  InvalidUploadPartsException,
   InvalidVideoStatusException,
   UploadExpiredException,
+  UploadSizeMismatchException,
   VideoNotFoundException,
 } from '../common/exceptions/domain.exception';
 import storageConfig from '../config/storage.config';
-import { MultipartUploadNotFoundError } from '../storage/storage.errors';
+import {
+  InvalidPartListError,
+  MultipartUploadNotFoundError,
+} from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
 import type { CreateVideoDto } from './dto/create-video.dto';
 import { Video, VideoStatus } from './entities/video.entity';
@@ -16,6 +21,7 @@ import {
   PUBLIC_ID_MAX_ATTEMPTS,
   UPLOAD_PART_SIZE_BYTES,
 } from './videos.constants';
+import { VideoQueueService } from './video-queue.service';
 import { VideosService } from './videos.service';
 
 const CHANNEL_ID = 'channel-1';
@@ -31,7 +37,18 @@ function publicIdCollision(): QueryFailedError {
 
 describe('VideosService', () => {
   let service: VideosService;
+  const manager = { findOne: jest.fn(), update: jest.fn() };
+  let committed: boolean;
   const repository = {
+    manager: {
+      transaction: jest.fn(
+        async (work: (m: typeof manager) => Promise<unknown>) => {
+          const result = await work(manager);
+          committed = true;
+          return result;
+        },
+      ),
+    },
     create: jest.fn((data: Partial<Video>) => data as Video),
     save: jest.fn((video: Video) => Promise.resolve(video)),
     findOne: jest.fn(),
@@ -42,7 +59,11 @@ describe('VideosService', () => {
     abortMultipartUpload: jest.fn(),
     listParts: jest.fn(),
     createPartUploadUrl: jest.fn(),
+    completeMultipartUpload: jest.fn(),
+    headObject: jest.fn(),
+    deleteObject: jest.fn(),
   };
+  const videoQueueService = { enqueue: jest.fn() };
 
   const dto = (sizeBytes: number): CreateVideoDto => ({
     title: 'My video',
@@ -62,6 +83,7 @@ describe('VideosService', () => {
         { provide: getRepositoryToken(Video), useValue: repository },
         { provide: ChannelsService, useValue: channelsService },
         { provide: StorageService, useValue: storageService },
+        { provide: VideoQueueService, useValue: videoQueueService },
         {
           provide: storageConfig.KEY,
           useValue: { bucketOriginals: 'video-originals' },
@@ -308,6 +330,198 @@ describe('VideosService', () => {
           size: 10,
         });
       });
+    });
+  });
+
+  describe('completeUpload', () => {
+    const draft = {
+      id: 'internal-uuid',
+      public_id: 'abcdefghijk',
+      title: 'My video',
+      status: VideoStatus.DRAFT,
+      upload_id: UPLOAD_ID,
+      declared_size_bytes: 1000,
+    } as Video;
+    const location = {
+      bucket: 'video-originals',
+      key: 'videos/internal-uuid/source',
+    };
+    const body = {
+      parts: [
+        { partNumber: 2, etag: '"b"' },
+        { partNumber: 1, etag: '"a"' },
+      ],
+    };
+    const complete = () =>
+      service.completeUpload('user-1', 'abcdefghijk', body);
+    const gone = () =>
+      new MultipartUploadNotFoundError(new Error('NoSuchUpload'));
+
+    beforeEach(() => {
+      committed = false;
+      repository.findOne.mockResolvedValue({ ...draft });
+      manager.findOne.mockResolvedValue({ ...draft });
+      manager.update.mockResolvedValue(undefined);
+      storageService.completeMultipartUpload.mockResolvedValue(undefined);
+      storageService.headObject.mockResolvedValue({ size: 1000 });
+      storageService.deleteObject.mockResolvedValue(undefined);
+      videoQueueService.enqueue.mockResolvedValue(undefined);
+    });
+
+    it('should answer 404 without a transaction when the video is not the owner’s', async () => {
+      repository.findOne.mockResolvedValueOnce(null);
+
+      await expect(complete()).rejects.toBeInstanceOf(VideoNotFoundException);
+
+      expect(repository.manager.transaction).not.toHaveBeenCalled();
+    });
+
+    it('should lock the video row and answer 404 when it is gone by then', async () => {
+      manager.findOne.mockResolvedValueOnce(null);
+
+      await expect(complete()).rejects.toBeInstanceOf(VideoNotFoundException);
+
+      expect(manager.findOne).toHaveBeenCalledWith(Video, {
+        where: { id: 'internal-uuid' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(storageService.completeMultipartUpload).not.toHaveBeenCalled();
+    });
+
+    it.each([VideoStatus.PROCESSING, VideoStatus.READY, VideoStatus.ERROR])(
+      'should return the current state without touching storage or queue when status is %s',
+      async (status) => {
+        manager.findOne.mockResolvedValueOnce({ ...draft, status });
+
+        await expect(complete()).resolves.toEqual({
+          id: 'abcdefghijk',
+          title: 'My video',
+          status,
+        });
+
+        expect(storageService.completeMultipartUpload).not.toHaveBeenCalled();
+        expect(storageService.headObject).not.toHaveBeenCalled();
+        expect(videoQueueService.enqueue).not.toHaveBeenCalled();
+        expect(manager.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should complete with the parts as received and enqueue before the commit', async () => {
+      videoQueueService.enqueue.mockImplementationOnce(() => {
+        expect(committed).toBe(false);
+        return Promise.resolve();
+      });
+
+      await expect(complete()).resolves.toEqual({
+        id: 'abcdefghijk',
+        title: 'My video',
+        status: VideoStatus.PROCESSING,
+      });
+
+      expect(storageService.completeMultipartUpload).toHaveBeenCalledWith(
+        location,
+        UPLOAD_ID,
+        body.parts,
+      );
+      expect(storageService.listParts).not.toHaveBeenCalled();
+      expect(manager.update).toHaveBeenCalledWith(Video, 'internal-uuid', {
+        status: VideoStatus.PROCESSING,
+      });
+      expect(videoQueueService.enqueue).toHaveBeenCalledWith('internal-uuid');
+      expect(committed).toBe(true);
+    });
+
+    it('should go on to enqueue when the multipart is gone but the object exists', async () => {
+      storageService.completeMultipartUpload.mockRejectedValueOnce(gone());
+
+      await expect(complete()).resolves.toMatchObject({
+        status: VideoStatus.PROCESSING,
+      });
+
+      expect(videoQueueService.enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it('should answer 410 when neither multipart nor object exists', async () => {
+      storageService.completeMultipartUpload.mockRejectedValueOnce(gone());
+      storageService.headObject.mockResolvedValueOnce(null);
+
+      await expect(complete()).rejects.toBeInstanceOf(UploadExpiredException);
+
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(videoQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('should answer 422 and change nothing when the part list is refused', async () => {
+      storageService.completeMultipartUpload.mockRejectedValueOnce(
+        new InvalidPartListError('InvalidPart', new Error('InvalidPart')),
+      );
+
+      await expect(complete()).rejects.toBeInstanceOf(
+        InvalidUploadPartsException,
+      );
+
+      expect(storageService.headObject).not.toHaveBeenCalled();
+      expect(storageService.abortMultipartUpload).not.toHaveBeenCalled();
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+
+    it('should propagate other storage errors', async () => {
+      const failure = new Error('minio down');
+      storageService.completeMultipartUpload.mockRejectedValueOnce(failure);
+
+      await expect(complete()).rejects.toBe(failure);
+
+      expect(committed).toBe(false);
+    });
+
+    it('should fail when the object is missing right after completion', async () => {
+      storageService.headObject.mockResolvedValueOnce(null);
+
+      await expect(complete()).rejects.toThrow('missing after completion');
+
+      expect(committed).toBe(false);
+    });
+
+    it.each([999, 1001, 10_000_000_001])(
+      'should delete the object, commit the error and only then answer 422 for %d bytes',
+      async (size) => {
+        storageService.headObject.mockResolvedValueOnce({ size });
+
+        await expect(complete()).rejects.toBeInstanceOf(
+          UploadSizeMismatchException,
+        );
+
+        expect(committed).toBe(true);
+        expect(storageService.deleteObject).toHaveBeenCalledWith(location);
+        expect(manager.update).toHaveBeenCalledWith(Video, 'internal-uuid', {
+          status: VideoStatus.ERROR,
+          failure_code: 'UPLOAD_SIZE_MISMATCH',
+        });
+        expect(videoQueueService.enqueue).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should refuse an object above the limit even when it matches the declared size', async () => {
+      manager.findOne.mockResolvedValueOnce({
+        ...draft,
+        declared_size_bytes: 10_000_000_001,
+      });
+      storageService.headObject.mockResolvedValueOnce({
+        size: 10_000_000_001,
+      });
+
+      await expect(complete()).rejects.toBeInstanceOf(
+        UploadSizeMismatchException,
+      );
+    });
+
+    it('should not commit when the enqueue fails', async () => {
+      const failure = new Error('redis down');
+      videoQueueService.enqueue.mockRejectedValueOnce(failure);
+
+      await expect(complete()).rejects.toBe(failure);
+
+      expect(committed).toBe(false);
     });
   });
 });

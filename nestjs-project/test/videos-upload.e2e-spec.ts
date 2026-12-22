@@ -1,6 +1,8 @@
+import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
+import { Queue } from 'bullmq';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource, Repository } from 'typeorm';
@@ -13,6 +15,8 @@ import { StorageService } from '../src/storage/storage.service';
 import { cleanAllTables } from '../src/test/create-test-data-source';
 import { putPresignedPart } from '../src/test/put-presigned-part';
 import { Video, VideoStatus } from '../src/videos/entities/video.entity';
+import { VIDEO_PROCESSING_QUEUE } from '../src/videos/video-queue.constants';
+import { VideoQueueService } from '../src/videos/video-queue.service';
 import { videoSourceKey } from '../src/videos/videos.constants';
 
 interface StartUploadBody {
@@ -44,6 +48,7 @@ describe('Video upload (e2e)', () => {
   let storage: StorageService;
   let throttlerStorage: ThrottlerStorageService;
   let accessToken: string;
+  let queue: Queue;
 
   const validBody = {
     title: 'My video',
@@ -55,6 +60,13 @@ describe('Video upload (e2e)', () => {
     const req = request(app.getHttpServer()).post('/videos');
     if (token) req.set('Authorization', `Bearer ${token}`);
     return req.send(body);
+  };
+
+  // Clearing the counters alone leaves their expiry timers running, and one
+  // that fires without its counter throws in the middle of another test.
+  const resetThrottler = () => {
+    throttlerStorage.onApplicationShutdown();
+    throttlerStorage.storage.clear();
   };
 
   async function registerAndLogin(email: string): Promise<string> {
@@ -107,6 +119,9 @@ describe('Video upload (e2e)', () => {
     dataSource = moduleFixture.get(DataSource);
     videoRepository = dataSource.getRepository(Video);
     storage = moduleFixture.get(StorageService);
+    queue = moduleFixture.get(getQueueToken(VIDEO_PROCESSING_QUEUE));
+    // obliterate() below must never reach the prefix of the Compose worker.
+    expect(queue.opts.prefix).toBe('bull-test');
     throttlerStorage =
       moduleFixture.get<ThrottlerStorageService>(ThrottlerStorage);
   });
@@ -117,9 +132,9 @@ describe('Video upload (e2e)', () => {
 
   beforeEach(async () => {
     await cleanAllTables(dataSource);
-    throttlerStorage.storage.clear();
+    resetThrottler();
     accessToken = await registerAndLogin('uploader@example.com');
-    throttlerStorage.storage.clear();
+    resetThrottler();
   });
 
   afterEach(async () => {
@@ -260,7 +275,7 @@ describe('Video upload (e2e)', () => {
 
     beforeEach(async () => {
       otherToken = await registerAndLogin('other@example.com');
-      throttlerStorage.storage.clear();
+      resetThrottler();
     });
 
     it('should issue one usable URL per part and list the uploaded part', async () => {
@@ -413,6 +428,216 @@ describe('Video upload (e2e)', () => {
 
       expect((urls.body as { error: string }).error).toBe('UPLOAD_EXPIRED');
       expect((parts.body as { error: string }).error).toBe('UPLOAD_EXPIRED');
+    });
+  });
+
+  describe('upload completion', () => {
+    const content = Buffer.from('video-bytes');
+    const anyParts = { parts: [{ partNumber: 1, etag: '"abc"' }] };
+
+    const complete = (
+      id: string,
+      body: object,
+      token: string | null = accessToken,
+    ) => {
+      const req = request(app.getHttpServer()).post(
+        `/videos/${id}/upload/complete`,
+      );
+      if (token) req.set('Authorization', `Bearer ${token}`);
+      return req.send(body);
+    };
+    const findVideo = (publicId: string) =>
+      videoRepository.findOneByOrFail({ public_id: publicId });
+    const locationOf = (video: Video) => ({
+      bucket: 'video-originals',
+      key: videoSourceKey(video.id),
+    });
+    const jobCount = async () => (await queue.getJobCounts('waiting')).waiting;
+    const errorOf = (res: { body: unknown }) =>
+      (res.body as { error: string }).error;
+
+    /** Draft with its single part already uploaded through the signed URL. */
+    const uploadDraft = async (declaredSize = content.length) => {
+      const started = await post({
+        ...validBody,
+        sizeBytes: declaredSize,
+      }).expect(201);
+      const id = (started.body as StartUploadBody).id!;
+      const urls = await request(app.getHttpServer())
+        .post(`/videos/${id}/upload/part-urls`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ partNumbers: [1] })
+        .expect(200);
+      const sent = await putPresignedPart(
+        (urls.body as PartUrlsBody).parts[0].url,
+        content,
+      );
+      expect(sent.status).toBe(200);
+      return { id, body: { parts: [{ partNumber: 1, etag: sent.etag }] } };
+    };
+
+    beforeEach(async () => {
+      await queue.obliterate({ force: true });
+    });
+
+    afterAll(async () => {
+      await queue.obliterate({ force: true });
+    });
+
+    it('should return 202 processing and add a job with the video id', async () => {
+      const { id, body } = await uploadDraft();
+
+      const res = await complete(id, body).expect(202);
+
+      expect(res.body).toEqual({
+        id,
+        title: 'My video',
+        status: 'processing',
+      });
+      const video = await findVideo(id);
+      expect(video.status).toBe(VideoStatus.PROCESSING);
+      expect((await queue.getJob(video.id))?.id).toBe(video.id);
+      expect(await jobCount()).toBe(1);
+    });
+
+    it('should return 202 with the current state when repeated, without a new job', async () => {
+      const { id, body } = await uploadDraft();
+      await complete(id, body).expect(202);
+      const enqueue = jest.spyOn(app.get(VideoQueueService), 'enqueue');
+
+      const res = await complete(id, body).expect(202);
+
+      expect((res.body as StartUploadBody).status).toBe('processing');
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(await jobCount()).toBe(1);
+    });
+
+    it('should answer 202 to simultaneous calls and add a single job', async () => {
+      const { id, body } = await uploadDraft();
+      const enqueue = jest.spyOn(app.get(VideoQueueService), 'enqueue');
+
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () => complete(id, body)),
+      );
+
+      expect(responses.map((r) => r.status)).toEqual(Array(5).fill(202));
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(await jobCount()).toBe(1);
+    });
+
+    it('should return 500 and stay a draft when the enqueue fails, then recover', async () => {
+      const { id, body } = await uploadDraft();
+      jest
+        .spyOn(app.get(VideoQueueService), 'enqueue')
+        .mockRejectedValueOnce(new Error('redis down'));
+
+      await complete(id, body).expect(500);
+      expect((await findVideo(id)).status).toBe(VideoStatus.DRAFT);
+      expect(await jobCount()).toBe(0);
+
+      await complete(id, body).expect(202);
+      expect((await findVideo(id)).status).toBe(VideoStatus.PROCESSING);
+      expect(await jobCount()).toBe(1);
+    });
+
+    it('should return 422 for a wrong etag and accept a corrected call', async () => {
+      const { id, body } = await uploadDraft();
+
+      const res = await complete(id, {
+        parts: [{ partNumber: 1, etag: '"00000000000000000000000000000000"' }],
+      }).expect(422);
+
+      expect(errorOf(res)).toBe('INVALID_UPLOAD_PARTS');
+      expect((await findVideo(id)).status).toBe(VideoStatus.DRAFT);
+      expect(await jobCount()).toBe(0);
+      await complete(id, body).expect(202);
+    });
+
+    it('should return 422 on size mismatch, delete the object and set error; a repeat returns 202 error (ADV-2)', async () => {
+      const { id, body } = await uploadDraft(content.length + 1);
+
+      const res = await complete(id, body).expect(422);
+
+      expect(errorOf(res)).toBe('UPLOAD_SIZE_MISMATCH');
+      const video = await findVideo(id);
+      expect(video.status).toBe(VideoStatus.ERROR);
+      expect(video.failure_code).toBe('UPLOAD_SIZE_MISMATCH');
+      expect(await storage.headObject(locationOf(video))).toBeNull();
+
+      const enqueue = jest.spyOn(app.get(VideoQueueService), 'enqueue');
+      const repeated = await complete(id, body).expect(202);
+
+      expect(repeated.body).toEqual({
+        id,
+        title: 'My video',
+        status: 'error',
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(await jobCount()).toBe(0);
+    });
+
+    it('should return 410 when the multipart and the object are gone', async () => {
+      const { id, body } = await uploadDraft();
+      const video = await findVideo(id);
+      await storage.abortMultipartUpload(locationOf(video), video.upload_id);
+
+      const res = await complete(id, body).expect(410);
+
+      expect(errorOf(res)).toBe('UPLOAD_EXPIRED');
+      expect((await findVideo(id)).status).toBe(VideoStatus.DRAFT);
+      expect(await jobCount()).toBe(0);
+    });
+
+    it('should return 404 for an unknown video and for another user', async () => {
+      const { id, body } = await uploadDraft();
+      const otherToken = await registerAndLogin('other@example.com');
+
+      expect(errorOf(await complete(id, body, otherToken).expect(404))).toBe(
+        'VIDEO_NOT_FOUND',
+      );
+      await complete('doesnotexist', body).expect(404);
+      expect((await findVideo(id)).status).toBe(VideoStatus.DRAFT);
+    });
+
+    it('should return 401 without a token', async () => {
+      await complete('doesnotexist', anyParts, null).expect(401);
+    });
+
+    const part = (partNumber: unknown, etag: unknown = '"abc"') => ({
+      partNumber,
+      etag,
+    });
+
+    it.each([
+      ['missing parts', {}],
+      ['parts not an array', { parts: part(1) }],
+      ['empty parts', { parts: [] }],
+      [
+        'more than 96 items',
+        { parts: Array.from({ length: 97 }, (_, i) => part(i + 1)) },
+      ],
+      ['repeated partNumber', { parts: [part(1), part(1)] }],
+      ['partNumber zero', { parts: [part(0)] }],
+      ['partNumber above 96', { parts: [part(97)] }],
+      ['partNumber not an integer', { parts: [part(1.5)] }],
+      ['partNumber as a string', { parts: [part('1')] }],
+      ['empty etag', { parts: [part(1, '')] }],
+      ['etag not a string', { parts: [part(1, 5)] }],
+      ['missing etag', { parts: [{ partNumber: 1 }] }],
+      ['item not an object', { parts: [1] }],
+      ['null item', { parts: [null] }],
+      ['array item', { parts: [[]] }],
+      ['unknown field in item', { parts: [{ ...part(1), size: 1 }] }],
+      ['unknown field', { parts: [part(1)], extra: true }],
+    ])('should return 400 for %s', async (_name, body) => {
+      // Validation runs before any check, so nothing needs to be uploaded.
+      const started = await post(validBody).expect(201);
+      const id = (started.body as StartUploadBody).id!;
+
+      const res = await complete(id, body).expect(400);
+
+      expect(errorOf(res)).toBe('VALIDATION_ERROR');
+      expect((await findVideo(id)).status).toBe(VideoStatus.DRAFT);
     });
   });
 });

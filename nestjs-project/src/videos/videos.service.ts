@@ -6,13 +6,20 @@ import { ChannelsService } from '../channels/channels.service';
 import { isPgUniqueViolationOnColumn } from '../common/database/pg-errors.util';
 import storageConfig from '../config/storage.config';
 import {
+  InvalidUploadPartsException,
   InvalidVideoStatusException,
   UploadExpiredException,
+  UploadSizeMismatchException,
   VideoNotFoundException,
 } from '../common/exceptions/domain.exception';
-import { MultipartUploadNotFoundError } from '../storage/storage.errors';
+import {
+  InvalidPartListError,
+  MultipartUploadNotFoundError,
+} from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
 import type { ObjectLocation, UploadedPart } from '../storage/storage.types';
+import { CompleteUploadResponseDto } from './dto/complete-upload-response.dto';
+import { CompleteUploadDto } from './dto/complete-upload.dto';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
 import { PartUrlsDto } from './dto/part-urls.dto';
@@ -22,11 +29,13 @@ import {
 } from './dto/upload-parts-response.dto';
 import { Video, VideoStatus } from './entities/video.entity';
 import { generatePublicId } from './public-id.util';
+import { VideoQueueService } from './video-queue.service';
 import {
   PUBLIC_ID_COLUMN,
   PUBLIC_ID_MAX_ATTEMPTS,
   UPLOAD_PART_SIZE_BYTES,
   UPLOAD_PART_URL_EXPIRES_IN_SECONDS,
+  VIDEO_MAX_SIZE_BYTES,
   videoSourceKey,
 } from './videos.constants';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +49,7 @@ export class VideosService {
     private readonly videoRepository: Repository<Video>,
     private readonly channelsService: ChannelsService,
     private readonly storageService: StorageService,
+    private readonly videoQueueService: VideoQueueService,
     @Inject(storageConfig.KEY)
     private readonly storage: ConfigType<typeof storageConfig>,
   ) {}
@@ -132,6 +142,98 @@ export class VideosService {
     return {
       parts: [...parts].sort((a, b) => a.partNumber - b.partNumber),
     };
+  }
+
+  /**
+   * Completes the multipart, checks the object size and enqueues the processing.
+   * Checks in order: owner (404), status (a non-draft is returned as is),
+   * multipart (410/422) and size (422).
+   *
+   * The row stays locked until the commit, which serializes concurrent calls.
+   * The job is enqueued before the commit: if that fails the video stays a
+   * draft, and calling again recovers it from the object already in storage.
+   */
+  async completeUpload(
+    userId: string,
+    publicId: string,
+    dto: CompleteUploadDto,
+  ): Promise<CompleteUploadResponseDto> {
+    const { id } = await this.findOwnedByPublicId(userId, publicId);
+
+    const { video, sizeMismatch } =
+      await this.videoRepository.manager.transaction(async (manager) => {
+        // Read again under the lock: another call may have changed the status.
+        const video = await manager.findOne(Video, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!video) throw new VideoNotFoundException();
+        if (video.status !== VideoStatus.DRAFT) {
+          return { video, sizeMismatch: false };
+        }
+
+        const location: ObjectLocation = {
+          bucket: this.storage.bucketOriginals,
+          key: videoSourceKey(video.id),
+        };
+        const size = await this.completeMultipart(
+          location,
+          video.upload_id,
+          dto,
+        );
+
+        if (size !== video.declared_size_bytes || size > VIDEO_MAX_SIZE_BYTES) {
+          await this.storageService.deleteObject(location);
+          await manager.update(Video, video.id, {
+            status: VideoStatus.ERROR,
+            failure_code: new UploadSizeMismatchException().errorCode,
+          });
+          // Thrown only after the commit, so the rollback does not undo it.
+          return { video, sizeMismatch: true };
+        }
+
+        await manager.update(Video, video.id, {
+          status: VideoStatus.PROCESSING,
+        });
+        await this.videoQueueService.enqueue(video.id);
+        video.status = VideoStatus.PROCESSING;
+        return { video, sizeMismatch: false };
+      });
+
+    if (sizeMismatch) throw new UploadSizeMismatchException();
+    return { id: video.public_id, title: video.title, status: video.status };
+  }
+
+  /**
+   * Completes the multipart and returns the size of the resulting object. A
+   * multipart that no longer exists may have been completed by an earlier call
+   * that failed afterwards, so the object decides: present, the flow goes on;
+   * absent, the upload expired.
+   */
+  private async completeMultipart(
+    location: ObjectLocation,
+    uploadId: string,
+    { parts }: CompleteUploadDto,
+  ): Promise<number> {
+    let multipartGone = false;
+    try {
+      await this.storageService.completeMultipartUpload(
+        location,
+        uploadId,
+        parts,
+      );
+    } catch (error) {
+      if (error instanceof InvalidPartListError) {
+        throw new InvalidUploadPartsException();
+      }
+      if (!(error instanceof MultipartUploadNotFoundError)) throw error;
+      multipartGone = true;
+    }
+
+    const object = await this.storageService.headObject(location);
+    if (object) return object.size;
+    if (multipartGone) throw new UploadExpiredException();
+    throw new Error(`Object ${location.key} missing after completion`);
   }
 
   /**

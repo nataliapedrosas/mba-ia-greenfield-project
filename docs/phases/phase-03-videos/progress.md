@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 7/16 completed
+**SIs:** 8/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -76,9 +76,17 @@
   - O `prettier --write` rodado na pasta `videos` alterou só o fim de linha de `video.entity.ts`; o arquivo foi restaurado com `git checkout`.
 
 ### SI-03.8 — Conclusão do Upload
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 43 unitários em videos.service.spec.ts (16 novos); 12 de integração em videos.service.integration-spec.ts (5 novos, Postgres, MinIO e Redis reais); 67/67 no E2E videos-upload.e2e-spec.ts (26 novos); suíte completa 243/243 (npm test) e 119/119 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Sem desvio das ações técnicas. Além do previsto no plano: `dto/complete-upload-response.dto.ts`; testes de integração de chamadas simultâneas, falha no `enqueue` e divergência de tamanho; `etag` incorreto, chamadas simultâneas e falha no `enqueue` também no E2E.
+  - A falha no `enqueue` é simulada com `jest.spyOn` no `VideoQueueService`; o restante usa a infra real.
+  - ADV-2: o vídeo em `error` cai no ramo "fora de `draft`" e responde 202 com `status: "error"`, sem tocar storage nem fila. ADV-5: não há `ListParts`; `NoSuchUpload` do `CompleteMultipartUpload` segue para o `HeadObject`.
+  - **Pendência para o SI-03.11:** como o `enqueue` acontece antes do commit, o worker pode pegar o job enquanto o vídeo ainda aparece como `draft`. Se apenas ignorar vídeo fora de `processing`, o job é concluído e removido e o vídeo fica preso em `processing`. O consumer precisa ler a linha com lock (espera o commit) ou tratar `draft` como tentativa a repetir.
+  - **Risco não medido:** com o Redis fora, a documentação do BullMQ diz que o `add` espera a reconexão em vez de falhar; a requisição ficaria presa com o lock da linha e uma conexão do banco. A config atual (`bull.config.ts`) não define `enableOfflineQueue: false` para o produtor. **Tarefa separada, antes do fechamento:** avaliar essa opção no produtor (ainda não testada).
+  - Correção no E2E: `storage.clear()` do throttler deixava os timers ativos, e um timer órfão derrubava testes com `TypeError` quando a suíte passava de 60s; o spec agora cancela os timers antes de limpar. `test/auth.e2e-spec.ts` usa o mesmo padrão e não foi alterado. **Tarefa separada, antes do fechamento:** aplicar lá a mesma correção.
+  - A primeira execução isolada do E2E estourou o timeout de 60s no `beforeAll` (nenhum teste rodou); a repetição, sem mudança, passou. Causa provável, não medida: cache frio do `ts-jest`.
+  - `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.9 — Cancelamento do Upload
 - **Status:** pending
