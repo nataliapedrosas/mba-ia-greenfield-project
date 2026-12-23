@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, FindOptionsWhere, Repository } from 'typeorm';
 import { ChannelsService } from '../channels/channels.service';
 import { isPgUniqueViolationOnColumn } from '../common/database/pg-errors.util';
 import storageConfig from '../config/storage.config';
@@ -29,6 +29,7 @@ import {
   PartUrlsResponseDto,
   UploadedPartsResponseDto,
 } from './dto/upload-parts-response.dto';
+import { toVideoResponse, VideoResponseDto } from './dto/video-response.dto';
 import { Video, VideoStatus } from './entities/video.entity';
 import { generatePublicId } from './public-id.util';
 import { VideoJobLockedError } from './video-queue.errors';
@@ -37,10 +38,12 @@ import {
   PERMANENT_FAILURE_CODES,
   PUBLIC_ID_COLUMN,
   PUBLIC_ID_MAX_ATTEMPTS,
+  THUMBNAIL_URL_EXPIRES_IN_SECONDS,
   UPLOAD_PART_SIZE_BYTES,
   UPLOAD_PART_URL_EXPIRES_IN_SECONDS,
   VIDEO_MAX_SIZE_BYTES,
   videoSourceKey,
+  videoThumbnailKey,
 } from './videos.constants';
 import { randomUUID } from 'node:crypto';
 
@@ -108,11 +111,38 @@ export class VideosService {
 
   /** Finds a video by public ID; a video of another owner is reported as missing. */
   async findOwnedByPublicId(userId: string, publicId: string): Promise<Video> {
-    const video = await this.videoRepository.findOne({
-      where: { public_id: publicId, channel: { user_id: userId } },
+    return this.findByPublicId(publicId, { channel: { user_id: userId } });
+  }
+
+  /**
+   * Returns the video resource. The owner sees it in any status; everyone else,
+   * anonymous included, only when ready, and otherwise gets the same 404 as for
+   * an unknown ID.
+   */
+  async getVideo(
+    publicId: string,
+    userId: string | undefined,
+  ): Promise<VideoResponseDto> {
+    const video = await this.findByPublicId(publicId);
+
+    if (video.status === VideoStatus.READY) {
+      const thumbnail = await this.storageService.createDownloadUrl(
+        {
+          bucket: this.storage.bucketThumbnails,
+          key: videoThumbnailKey(video.id),
+        },
+        THUMBNAIL_URL_EXPIRES_IN_SECONDS,
+      );
+      return toVideoResponse(video, { thumbnail });
+    }
+
+    if (!(await this.isOwner(video, userId))) {
+      throw new VideoNotFoundException();
+    }
+    return toVideoResponse(video, {
+      failureCode:
+        video.status === VideoStatus.ERROR ? video.failure_code : null,
     });
-    if (!video) throw new VideoNotFoundException();
-    return video;
   }
 
   /** Signs the requested parts of an open upload, valid for 1h. */
@@ -269,6 +299,36 @@ export class VideosService {
         status: VideoStatus.PROCESSING,
       };
     });
+  }
+
+  /**
+   * Every lookup by the ID of the URL goes through here. PostgreSQL rejects a
+   * NUL byte in text and no ID has one, so such an ID is simply not found.
+   */
+  private async findByPublicId(
+    publicId: string,
+    filter: FindOptionsWhere<Video> = {},
+  ): Promise<Video> {
+    if (publicId.includes('\0')) throw new VideoNotFoundException();
+    const video = await this.videoRepository.findOne({
+      where: { ...filter, public_id: publicId },
+    });
+    if (!video) throw new VideoNotFoundException();
+    return video;
+  }
+
+  /**
+   * The owner of a video is the owner of its channel. An anonymous caller is
+   * ruled out before any query: TypeORM drops an undefined filter, which would
+   * match any channel.
+   */
+  private async isOwner(
+    video: Video,
+    userId: string | undefined,
+  ): Promise<boolean> {
+    if (userId === undefined) return false;
+    const channel = await this.channelsService.findByUserId(userId);
+    return channel?.id === video.channel_id;
   }
 
   /**

@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 13/16 completed
+**SIs:** 14/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -154,9 +154,18 @@
   - `nestjs-worker` não reiniciado: ele não importa o `AuthModule`.
 
 ### SI-03.14 — Recurso do Vídeo
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 82 unitários em videos.service.spec.ts (19 novos); 21/21 no E2E `videos-playback.e2e-spec.ts` (novo; Postgres, MinIO e ffmpeg reais); suíte completa 379/379 em 38 suítes (npm test, somado de 5 partes por pasta) e 165/165 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Sem desvio das ações técnicas. Além do previsto no plano: constante `THUMBNAIL_URL_EXPIRES_IN_SECONDS`; `toVideoResponse` no arquivo do DTO; no OpenAPI, `@ApiSecurity({})` junto de `@ApiBearerAuth` marca o token como opcional (repetir no SI-03.15).
+  - Pendência do SI-03.13 resolvida: `@CurrentUser()` devolve `JwtPayload | undefined` e a rota tipa o parâmetro assim. O TypeScript não obriga a anotação: em rota com `@OptionalAuth()` ela precisa ser declarada à mão.
+  - O usuário anônimo é descartado antes da consulta de canal: o TypeORM 0.3 ignora `undefined` em `where`, e a busca devolveria um canal qualquer.
+  - `thumbnailUrl` expõe o UUID interno no caminho, porque a chave do objeto definida em TD-03/TD-06 é `videos/{videoId}/thumbnail.jpg`.
+  - A execução única do `npm test` foi encerrada pelo Claude Code por pouca memória; o jest que sobrou no container foi encerrado e a suíte foi rodada em partes, conferidas com `jest --listTests` (38, sem repetição).
+  - `nestjs-worker` não reiniciado: `videos.constants.ts` só ganhou uma constante que o worker não usa.
+  - `openapi.json` não foi regenerado (SI-03.16).
+  - Correção antes do commit: ID com byte nulo (`%00`) respondia 500 nas seis rotas de vídeo com `{id}` (o PostgreSQL recusa o byte em texto). Agora responde o 404 `VIDEO_NOT_FOUND` de ID inexistente; as duas consultas por `public_id` passaram a usar `VideosService.findByPublicId`, sem mudança de contrato. 7 testes E2E novos (2 em `videos-playback`, 5 em `videos-upload`, agora 92/92). Depois da correção foram repetidos `src/videos` (116/116), o E2E completo, o lint e o tsc; o restante do `npm test` não (os 379 são de antes dela). O SI-03.15 deve usar o mesmo método em `stream` e `download`.
+  - **Risco não testado:** `title` com byte nulo em `POST /videos` provavelmente também responde 500; o DTO não o recusa.
 
 ### SI-03.15 — Streaming e Download
 - **Status:** pending

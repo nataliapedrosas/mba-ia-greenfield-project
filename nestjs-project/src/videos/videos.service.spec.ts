@@ -63,6 +63,7 @@ describe('VideosService', () => {
     listParts: jest.fn(),
     createPartUploadUrl: jest.fn(),
     completeMultipartUpload: jest.fn(),
+    createDownloadUrl: jest.fn(),
     headObject: jest.fn(),
     deleteObject: jest.fn(),
   };
@@ -89,7 +90,10 @@ describe('VideosService', () => {
         { provide: VideoQueueService, useValue: videoQueueService },
         {
           provide: storageConfig.KEY,
-          useValue: { bucketOriginals: 'video-originals' },
+          useValue: {
+            bucketOriginals: 'video-originals',
+            bucketThumbnails: 'video-thumbnails',
+          },
         },
       ],
     }).compile();
@@ -767,5 +771,177 @@ describe('VideosService', () => {
 
       expect(committed).toBe(false);
     });
+  });
+
+  describe('getVideo', () => {
+    const createdAt = new Date('2026-01-01T10:00:00.000Z');
+    const updatedAt = new Date('2026-01-01T11:00:00.000Z');
+    const expiresAt = new Date('2026-01-01T12:00:00.000Z');
+    const row = {
+      id: 'internal-uuid',
+      public_id: 'abcdefghijk',
+      channel_id: CHANNEL_ID,
+      title: 'My video',
+      status: VideoStatus.READY,
+      failure_code: null,
+      failure_message: null,
+      upload_id: UPLOAD_ID,
+      duration: 12.5,
+      width: 1920,
+      height: 1080,
+      video_codec: 'h264',
+      audio_codec: 'aac',
+      container: 'mov,mp4,m4a,3gp,3g2,mj2',
+      size_bytes: 1000,
+      created_at: createdAt,
+      updated_at: updatedAt,
+    } as Video;
+    const noMedia = {
+      duration: null,
+      width: null,
+      height: null,
+      videoCodec: null,
+      audioCodec: null,
+      container: null,
+      sizeBytes: null,
+      thumbnailUrl: null,
+      thumbnailUrlExpiresAt: null,
+    };
+    const notReady = [
+      VideoStatus.DRAFT,
+      VideoStatus.PROCESSING,
+      VideoStatus.ERROR,
+    ];
+    const OWNER = 'owner';
+    const OTHER = 'other';
+
+    const stored = (status: VideoStatus, change: Partial<Video> = {}) =>
+      repository.findOne.mockResolvedValue({
+        ...row,
+        status,
+        failure_code:
+          status === VideoStatus.ERROR ? 'PROCESSING_RETRIES_EXHAUSTED' : null,
+        ...change,
+      });
+    const get = (userId: string | undefined) =>
+      service.getVideo('abcdefghijk', userId);
+
+    beforeEach(() => {
+      channelsService.findByUserId.mockImplementation((userId: string) =>
+        Promise.resolve({
+          id: userId === OWNER ? CHANNEL_ID : 'another-channel',
+        }),
+      );
+      storageService.createDownloadUrl.mockResolvedValue({
+        url: 'http://storage/thumbnail',
+        expiresAt,
+      });
+    });
+
+    it.each([
+      ['anonymous', undefined],
+      ['another user', OTHER],
+      ['the owner', OWNER],
+    ])(
+      'should return the whole resource of a ready video to %s',
+      async (_who, userId) => {
+        stored(VideoStatus.READY);
+
+        await expect(get(userId)).resolves.toStrictEqual({
+          id: 'abcdefghijk',
+          title: 'My video',
+          status: VideoStatus.READY,
+          duration: 12.5,
+          width: 1920,
+          height: 1080,
+          videoCodec: 'h264',
+          audioCodec: 'aac',
+          container: 'mov,mp4,m4a,3gp,3g2,mj2',
+          sizeBytes: 1000,
+          createdAt,
+          updatedAt,
+          thumbnailUrl: 'http://storage/thumbnail',
+          thumbnailUrlExpiresAt: expiresAt,
+        });
+      },
+    );
+
+    it('should sign the thumbnail of a ready video for 1 hour', async () => {
+      stored(VideoStatus.READY);
+
+      await get(undefined);
+
+      expect(storageService.createDownloadUrl).toHaveBeenCalledWith(
+        {
+          bucket: 'video-thumbnails',
+          key: 'videos/internal-uuid/thumbnail.jpg',
+        },
+        3600,
+      );
+    });
+
+    it.each(notReady)(
+      'should return a %s video to the owner without media data',
+      async (status) => {
+        // The row still holds metadata: only the status decides what is sent.
+        stored(status);
+
+        const result = await get(OWNER);
+
+        expect(result).toMatchObject({ status, ...noMedia });
+        expect(storageService.createDownloadUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(notReady)(
+      'should answer 404 for a %s video to another user',
+      async (status) => {
+        stored(status);
+
+        await expect(get(OTHER)).rejects.toBeInstanceOf(VideoNotFoundException);
+      },
+    );
+
+    it.each(notReady)(
+      'should answer 404 for a %s video to an anonymous caller, without looking up any channel',
+      async (status) => {
+        stored(status);
+
+        await expect(get(undefined)).rejects.toBeInstanceOf(
+          VideoNotFoundException,
+        );
+        expect(channelsService.findByUserId).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should answer 404 to a user without a channel', async () => {
+      stored(VideoStatus.DRAFT);
+      channelsService.findByUserId.mockResolvedValueOnce(null);
+
+      await expect(get(OTHER)).rejects.toBeInstanceOf(VideoNotFoundException);
+    });
+
+    it('should answer 404 for an unknown id', async () => {
+      repository.findOne.mockResolvedValue(null);
+
+      await expect(get(OWNER)).rejects.toBeInstanceOf(VideoNotFoundException);
+    });
+
+    it('should send failureCode to the owner of a video in error', async () => {
+      stored(VideoStatus.ERROR);
+
+      await expect(get(OWNER)).resolves.toMatchObject({
+        failureCode: 'PROCESSING_RETRIES_EXHAUSTED',
+      });
+    });
+
+    it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.READY])(
+      'should leave failureCode out of a %s video even if the row has one',
+      async (status) => {
+        stored(status, { failure_code: 'PROCESSING_RETRIES_EXHAUSTED' });
+
+        await expect(get(OWNER)).resolves.not.toHaveProperty('failureCode');
+      },
+    );
   });
 });

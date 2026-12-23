@@ -954,4 +954,30 @@ describe('Video upload (e2e)', () => {
       });
     });
   });
+
+  // PostgreSQL rejects a NUL byte in a text parameter.
+  describe('id with a NUL byte', () => {
+    it.each([
+      ['post', 'upload/part-urls', { partNumbers: [1] }],
+      ['get', 'upload/parts', undefined],
+      ['post', 'upload/complete', { parts: [{ partNumber: 1, etag: 'x' }] }],
+      ['delete', 'upload', undefined],
+      ['post', 'reprocess', undefined],
+    ] as const)(
+      'should answer 404 on %s /videos/:id/%s',
+      async (method, path, body) => {
+        const res = await request(app.getHttpServer())
+          [method](`/videos/abc%00def/${path}`)
+          .set('Authorization', `Bearer ${accessToken}`)
+          .send(body)
+          .expect(404);
+
+        expect(res.body).toEqual({
+          statusCode: 404,
+          error: 'VIDEO_NOT_FOUND',
+          message: 'Video not found',
+        });
+      },
+    );
+  });
 });
