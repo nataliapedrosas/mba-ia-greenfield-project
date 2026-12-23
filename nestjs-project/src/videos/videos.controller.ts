@@ -10,7 +10,9 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiOperation,
+  ApiParam,
   ApiResponse,
   ApiSecurity,
   ApiTags,
@@ -35,6 +37,14 @@ import { VideoResponseDto } from './dto/video-response.dto';
 import { VIDEOS_THROTTLE } from './videos.constants';
 import { VideosService } from './videos.service';
 
+// The {id} of every route below, documented once.
+const ApiVideoIdParam = () =>
+  ApiParam({
+    name: 'id',
+    description: 'Short public ID of the video',
+    example: 'dQw4w9WgXcQ',
+  });
+
 @ApiTags('videos')
 @Throttle(VIDEOS_THROTTLE)
 @Controller('videos')
@@ -44,6 +54,7 @@ export class VideosController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiBearerAuth('access-token')
+  @ApiBody({ type: CreateVideoDto })
   @ApiOperation({
     summary: 'Start a video upload',
     description:
@@ -56,7 +67,7 @@ export class VideosController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation failed',
+    description: 'VALIDATION_ERROR: Validation failed',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -81,6 +92,7 @@ export class VideosController {
   // An empty requirement next to the bearer one documents the token as optional.
   @ApiSecurity({})
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
   @ApiOperation({
     summary: 'Get a video',
     description:
@@ -99,7 +111,7 @@ export class VideosController {
   @ApiResponse({
     status: 404,
     description:
-      'Video not found, or not ready and the caller is not its owner',
+      'VIDEO_NOT_FOUND: Video not found, or not ready and the caller is not its owner',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -118,6 +130,7 @@ export class VideosController {
   @OptionalAuth()
   @ApiSecurity({})
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
   @ApiOperation({
     summary: 'Get a URL to stream a video',
     description:
@@ -135,7 +148,8 @@ export class VideosController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Video not found or not ready, for its owner too',
+    description:
+      'VIDEO_NOT_FOUND: Video not found or not ready, for its owner too',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -154,6 +168,7 @@ export class VideosController {
   @OptionalAuth()
   @ApiSecurity({})
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
   @ApiOperation({
     summary: 'Get a URL to download a video',
     description:
@@ -171,7 +186,8 @@ export class VideosController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Video not found or not ready, for its owner too',
+    description:
+      'VIDEO_NOT_FOUND: Video not found or not ready, for its owner too',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -189,6 +205,8 @@ export class VideosController {
   @Post(':id/upload/part-urls')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
+  @ApiBody({ type: PartUrlsDto })
   @ApiOperation({
     summary: 'Get presigned URLs for upload parts',
     description:
@@ -201,7 +219,7 @@ export class VideosController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation failed',
+    description: 'VALIDATION_ERROR: Validation failed',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -211,17 +229,17 @@ export class VideosController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Video not found or owned by another user',
+    description: 'VIDEO_NOT_FOUND: Video not found or owned by another user',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 409,
-    description: 'Video is not a draft',
+    description: 'INVALID_VIDEO_STATUS: Video is not a draft',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 410,
-    description: 'The multipart upload no longer exists',
+    description: 'UPLOAD_EXPIRED: The multipart upload no longer exists',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -239,6 +257,7 @@ export class VideosController {
 
   @Get(':id/upload/parts')
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
   @ApiOperation({
     summary: 'List the uploaded parts',
     description:
@@ -256,17 +275,17 @@ export class VideosController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Video not found or owned by another user',
+    description: 'VIDEO_NOT_FOUND: Video not found or owned by another user',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 409,
-    description: 'Video is not a draft',
+    description: 'INVALID_VIDEO_STATUS: Video is not a draft',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 410,
-    description: 'The multipart upload no longer exists',
+    description: 'UPLOAD_EXPIRED: The multipart upload no longer exists',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -284,6 +303,8 @@ export class VideosController {
   @Post(':id/upload/complete')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
+  @ApiBody({ type: CompleteUploadDto })
   @ApiOperation({
     summary: 'Complete a video upload',
     description:
@@ -296,7 +317,7 @@ export class VideosController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation failed',
+    description: 'VALIDATION_ERROR: Validation failed',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -306,18 +327,19 @@ export class VideosController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Video not found or owned by another user',
+    description: 'VIDEO_NOT_FOUND: Video not found or owned by another user',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 410,
-    description: 'Neither the multipart upload nor the object exists',
+    description:
+      'UPLOAD_EXPIRED: Neither the multipart upload nor the object exists',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 422,
     description:
-      'Parts list rejected, or uploaded size differs from the declared one',
+      'INVALID_UPLOAD_PARTS or UPLOAD_SIZE_MISMATCH: Parts list rejected, or uploaded size differs from the declared one',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -336,6 +358,7 @@ export class VideosController {
   @Post(':id/reprocess')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
   @ApiOperation({
     summary: 'Reprocess a failed video',
     description:
@@ -353,18 +376,19 @@ export class VideosController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Video not found or owned by another user',
+    description: 'VIDEO_NOT_FOUND: Video not found or owned by another user',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 409,
     description:
-      'Video is not in error, or its previous processing job is still locked',
+      'INVALID_VIDEO_STATUS or VIDEO_JOB_LOCKED: Video is not in error, or its previous processing job is still locked',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 422,
-    description: 'Permanent failure, or the uploaded file no longer exists',
+    description:
+      'VIDEO_NOT_REPROCESSABLE: Permanent failure, or the uploaded file no longer exists',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
@@ -382,6 +406,7 @@ export class VideosController {
   @Delete(':id/upload')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth('access-token')
+  @ApiVideoIdParam()
   @ApiOperation({
     summary: 'Cancel a video upload',
     description:
@@ -395,12 +420,12 @@ export class VideosController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Video not found or owned by another user',
+    description: 'VIDEO_NOT_FOUND: Video not found or owned by another user',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({
     status: 409,
-    description: 'Video is not a draft',
+    description: 'INVALID_VIDEO_STATUS: Video is not a draft',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   @ApiResponse({

@@ -8,6 +8,78 @@ import { DomainExceptionFilter } from '../src/common/filters/domain-exception.fi
 import { ValidationExceptionFilter } from '../src/common/filters/validation-exception.filter';
 import { buildSwaggerConfig } from '../src/swagger/swagger-document';
 
+interface Operation {
+  security?: Record<string, string[]>[];
+  requestBody?: {
+    required?: boolean;
+    content: Record<string, { schema: { $ref: string } }>;
+  };
+  responses: Record<string, unknown>;
+}
+
+interface OpenApiBody {
+  paths: Record<string, Record<string, Operation>>;
+  components: {
+    schemas: Record<
+      string,
+      { properties: Record<string, unknown>; required?: string[] }
+    >;
+  };
+}
+
+const REQUIRED_TOKEN = [{ 'access-token': [] }];
+// The empty requirement is what makes the token optional.
+const OPTIONAL_TOKEN = [{ 'access-token': [] }, {}];
+
+// The nine video routes of the plan, with every response they declare.
+const VIDEO_ROUTES: [string, string, string[], object[]][] = [
+  ['post', '/videos', ['201', '400', '401', '429'], REQUIRED_TOKEN],
+  [
+    'post',
+    '/videos/{id}/upload/part-urls',
+    ['200', '400', '401', '404', '409', '410', '429'],
+    REQUIRED_TOKEN,
+  ],
+  [
+    'get',
+    '/videos/{id}/upload/parts',
+    ['200', '401', '404', '409', '410', '429'],
+    REQUIRED_TOKEN,
+  ],
+  [
+    'post',
+    '/videos/{id}/upload/complete',
+    ['202', '400', '401', '404', '410', '422', '429'],
+    REQUIRED_TOKEN,
+  ],
+  [
+    'delete',
+    '/videos/{id}/upload',
+    ['204', '401', '404', '409', '429'],
+    REQUIRED_TOKEN,
+  ],
+  [
+    'post',
+    '/videos/{id}/reprocess',
+    ['202', '401', '404', '409', '422', '429'],
+    REQUIRED_TOKEN,
+  ],
+  ['get', '/videos/{id}', ['200', '401', '404', '429'], OPTIONAL_TOKEN],
+  ['get', '/videos/{id}/stream', ['200', '401', '404', '429'], OPTIONAL_TOKEN],
+  [
+    'get',
+    '/videos/{id}/download',
+    ['200', '401', '404', '429'],
+    OPTIONAL_TOKEN,
+  ],
+];
+
+const REQUEST_BODIES: [string, string, string[]][] = [
+  ['/videos', 'CreateVideoDto', ['title', 'mimeType', 'sizeBytes']],
+  ['/videos/{id}/upload/part-urls', 'PartUrlsDto', ['partNumbers']],
+  ['/videos/{id}/upload/complete', 'CompleteUploadDto', ['parts']],
+];
+
 async function createApp(withSwagger: boolean): Promise<INestApplication<App>> {
   const moduleFixture = await Test.createTestingModule({
     imports: [AppModule],
@@ -78,6 +150,49 @@ describe('Swagger endpoints (e2e)', () => {
         'access-token': { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       });
     });
+
+    it('documents no video route besides the nine of the plan', async () => {
+      const res = await request(app.getHttpServer()).get('/api/docs-json');
+      const { paths } = res.body as OpenApiBody;
+
+      const documented = Object.entries(paths)
+        .filter(([path]) => path.startsWith('/videos'))
+        .flatMap(([path, operations]) =>
+          Object.keys(operations).map((method) => `${method} ${path}`),
+        );
+      expect(documented.sort()).toEqual(
+        VIDEO_ROUTES.map(([method, path]) => `${method} ${path}`).sort(),
+      );
+    });
+
+    it.each(VIDEO_ROUTES)(
+      'documents the responses and authentication of %s %s',
+      async (method, path, statuses, security) => {
+        const res = await request(app.getHttpServer()).get('/api/docs-json');
+
+        const operation = (res.body as OpenApiBody).paths[path][method];
+        expect(Object.keys(operation.responses).sort()).toEqual(statuses);
+        expect(operation.security).toEqual(security);
+      },
+    );
+
+    // Jest does not run the Swagger CLI plugin, just like `openapi:export`.
+    it.each(REQUEST_BODIES)(
+      'documents the request body of post %s',
+      async (path, dto, fields) => {
+        const res = await request(app.getHttpServer()).get('/api/docs-json');
+        const { paths, components } = res.body as OpenApiBody;
+
+        const body = paths[path].post.requestBody!;
+        expect(body.required).toBe(true);
+        expect(body.content['application/json'].schema.$ref).toBe(
+          `#/components/schemas/${dto}`,
+        );
+        const schema = components.schemas[dto];
+        expect(Object.keys(schema.properties)).toEqual(fields);
+        expect(schema.required).toEqual(fields);
+      },
+    );
 
     it('GET /api/docs-yaml returns 200 with YAML content', async () => {
       const res = await request(app.getHttpServer())

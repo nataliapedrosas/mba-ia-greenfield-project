@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 15/16 completed
+**SIs:** 16/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -180,6 +180,14 @@
   - `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.16 — OpenAPI, Fluxo Completo e Documentação
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 19/19 em swagger.e2e-spec.ts (13 novos) e 1/1 em videos-flow.e2e-spec.ts (novo; API e `WorkerModule` no próprio teste, com Postgres, Redis, MinIO e ffmpeg reais); suíte completa 407/407 em 39 suítes (npm test, somado de 5 partes por pasta, conferidas com `jest --listTests`) e 209/209 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Decisão do usuário: o `openapi:export` usa `ts-node`, que não aplica o plugin do Swagger, e os corpos de requisição saíam vazios. Os DTOs de requisição de vídeo ganharam `@ApiProperty` explícito. Isso diverge de `.claude/rules/nestjs-dtos.md`, que manda confiar no plugin.
+  - **Tarefa separada:** os DTOs de requisição das Fases 01/02 continuam com `properties: {}` no `openapi.json`. Corrigir o export (ou anotar os DTOs) e ajustar a rule.
+  - As rotas e os schemas das Fases 01 e 02 não mudaram no `openapi.json` (diff só com inserções).
+  - Além do previsto no plano: as descrições das respostas de erro de vídeo citam o código do Error Catalog.
+  - No `README.md`, as seções de setup, execução e testes do boilerplate foram substituídas. O passo a passo não foi executado em um clone limpo; RustFS e as configurações de lifecycle e CORS do S3 não foram testados.
+  - A primeira execução do `npm run test:e2e` completo foi encerrada pelo Claude Code por pouca memória; o jest que sobrou no container foi encerrado e a suíte refeita.
+  - `npm run build` não foi executado neste SI.
+  - `nestjs-worker` não reiniciado: nada que o worker usa foi alterado.

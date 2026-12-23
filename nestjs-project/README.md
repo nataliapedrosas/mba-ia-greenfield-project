@@ -25,37 +25,94 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
-## Project setup
+## Ambiente local
+
+Tudo roda em containers: execute os comandos `npm`/`npx` sempre dentro de `nestjs-api`, nunca no host. Os comandos `docker compose` rodam no host, a partir de `nestjs-project/`.
+
+| Serviço | Função | Porta no host |
+|---------|--------|---------------|
+| `nestjs-api` | API (o container sobe ocioso) | 3000 |
+| `nestjs-worker` | Processa os vídeos com `ffprobe`/`ffmpeg` | — |
+| `db` | PostgreSQL 17 | 5432 |
+| `redis` | Fila BullMQ (`maxmemory-policy noeviction`) | — |
+| `minio` | Storage S3 local, buckets `video-originals` e `video-thumbnails` | 9000 |
+| `mailpit` | SMTP de desenvolvimento | 1025 / 8025 (interface web) |
+
+### Subir o ambiente e iniciar a API
 
 ```bash
-$ npm install
+cp .env.example .env                               # só na primeira vez
+docker compose up -d                               # sobe todos os serviços, inclusive o worker
+docker compose exec nestjs-api npm install         # só na primeira vez
+docker compose exec nestjs-api npm run migration:run
+docker compose exec nestjs-api npm run start:dev   # API em http://localhost:3000
 ```
 
-## Compile and run the project
+Com `SWAGGER_ENABLED=true` no `.env`, a documentação fica em `http://localhost:3000/api/docs`. O contrato versionado é o `openapi.json`, regenerado com `npm run openapi:export`.
+
+### Worker
+
+O worker sobe com o `docker compose up -d`; não é preciso iniciá-lo à mão. Na primeira subida ele reinicia sozinho até as dependências npm estarem instaladas. Ele pode levar alguns minutos para ficar pronto, mesmo com o container já como `Up`: espere a mensagem `Connected to Redis`.
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+docker compose logs -f nestjs-worker      # acompanhar
+docker compose restart nestjs-worker      # obrigatório após mudar o código (não há watch)
 ```
 
-## Run tests
+Cada job baixa o original para um diretório temporário do container, removido ao final: reserve até **10 GB de disco por job em execução**, mais a thumbnail. Se o processo for morto no meio de um job, o diretório temporário fica para trás.
+
+### Upload e reprodução
+
+Os bytes do vídeo não passam pela API: o cliente envia as partes (100 MiB cada, até 10.000.000.000 bytes no total) e reproduz ou baixa o arquivo direto do storage, por URLs pré-assinadas. As URLs são assinadas com `STORAGE_PUBLIC_ENDPOINT` (`http://localhost:9000`), o endereço que o cliente precisa alcançar; a API e o worker usam `STORAGE_ENDPOINT` (`http://minio:9000`). O host faz parte da assinatura, então a URL não pode ser reescrita depois.
+
+No MinIO local, uploads multipart abandonados são removidos após 24h e o CORS é o padrão (qualquer origem), aceitável apenas em desenvolvimento.
+
+Se a imagem `bitnamilegacy/minio` deixar de estar disponível, a alternativa local prevista é `rustfs/rustfs:1.1.0` (ainda não testada neste projeto).
+
+## Testes
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+docker compose exec nestjs-api npm test -- --runInBand   # unitários e de integração
+docker compose exec nestjs-api npm run test:e2e
 ```
+
+As suítes compartilham o mesmo banco: rode um processo por vez. Elas precisam das migrations aplicadas e usam um prefixo de fila próprio, que o worker do Compose não consome.
+
+## Produção: requisitos do S3
+
+Em produção o storage é o S3, com os dois buckets privados. O projeto não provisiona essa infraestrutura; configure nela os itens abaixo.
+
+**Lifecycle** no bucket dos originais, para remover uploads multipart abandonados (1 dia equivale às 24h do ambiente local):
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "abort-incomplete-uploads",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}
+```
+
+**BucketCORS** com as origins do frontend explícitas (nunca `*`), expondo `ETag` (o cliente o devolve na conclusão do upload) e os headers de Range:
+
+```json
+{
+  "CORSRules": [
+    {
+      "AllowedOrigins": ["https://app.example.com"],
+      "AllowedMethods": ["GET", "HEAD", "PUT"],
+      "AllowedHeaders": ["Content-Type", "Range"],
+      "ExposeHeaders": ["ETag", "Accept-Ranges", "Content-Range", "Content-Length"]
+    }
+  ]
+}
+```
+
+Aplique com `aws s3api put-bucket-lifecycle-configuration` e `aws s3api put-bucket-cors`; cada comando substitui a configuração anterior do bucket. `STORAGE_PUBLIC_ENDPOINT` deve ser o endereço HTTPS público do storage.
 
 ## Deployment
 
