@@ -8,6 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { BEARER_PREFIX } from '../auth.constants';
 import { JwtPayload } from '../auth.types';
+import { IS_OPTIONAL_AUTH_KEY } from '../decorators/optional-auth.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 @Injectable()
@@ -28,6 +29,15 @@ export class JwtAuthGuard implements CanActivate {
       .switchToHttp()
       .getRequest<{ headers: Record<string, string>; user: unknown }>();
     const authHeader = request.headers?.authorization;
+
+    // Anonymous only when the header is absent: a present one is always validated.
+    if (authHeader === undefined) {
+      const isOptional = this.reflector.getAllAndOverride<boolean>(
+        IS_OPTIONAL_AUTH_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      if (isOptional) return true;
+    }
 
     if (!authHeader || !authHeader.startsWith(BEARER_PREFIX)) {
       throw new UnauthorizedException();

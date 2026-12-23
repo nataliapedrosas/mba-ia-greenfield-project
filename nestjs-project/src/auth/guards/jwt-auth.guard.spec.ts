@@ -2,6 +2,8 @@ import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
+import { OptionalAuth } from '../decorators/optional-auth.decorator';
+import { Public } from '../decorators/public.decorator';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 const TEST_SECRET = 'test-secret';
@@ -9,11 +11,31 @@ const TEST_SECRET = 'test-secret';
 const STUB_HANDLER = jest.fn();
 const STUB_CLASS = class {};
 
-function makeContext(request: Record<string, unknown>): ExecutionContext {
+class OptionalAuthOnMethod {
+  @OptionalAuth()
+  handler(this: void) {}
+}
+
+@OptionalAuth()
+class OptionalAuthOnClass {
+  handler(this: void) {}
+}
+
+class PublicAndOptionalAuth {
+  @Public()
+  @OptionalAuth()
+  handler(this: void) {}
+}
+
+function makeContext(
+  request: Record<string, unknown>,
+  handler: () => void = STUB_HANDLER,
+  controller: new () => unknown = STUB_CLASS,
+): ExecutionContext {
   return {
     switchToHttp: () => ({ getRequest: () => request }),
-    getHandler: () => STUB_HANDLER,
-    getClass: () => STUB_CLASS,
+    getHandler: () => handler,
+    getClass: () => controller,
   } as unknown as ExecutionContext;
 }
 
@@ -87,5 +109,94 @@ describe('JwtAuthGuard', () => {
       headers: { authorization: `Bearer ${expiredToken}` },
     });
     await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+  });
+
+  describe('on @OptionalAuth() routes', () => {
+    const { handler } = OptionalAuthOnMethod.prototype;
+
+    const contextFor = (request: Record<string, unknown>) =>
+      makeContext(request, handler, OptionalAuthOnMethod);
+
+    beforeEach(() => {
+      // Real metadata lookup, so the decorator itself is exercised.
+      const reflector = new Reflector();
+      mockReflector.getAllAndOverride.mockImplementation(
+        (...args: Parameters<Reflector['getAllAndOverride']>) =>
+          reflector.getAllAndOverride<boolean>(...args),
+      );
+    });
+
+    it('should let a request without Authorization header through anonymously', async () => {
+      const request: Record<string, unknown> = { headers: {} };
+
+      await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
+      expect(request).not.toHaveProperty('user');
+    });
+
+    it('should honor the decorator applied to the controller class', async () => {
+      const request: Record<string, unknown> = { headers: {} };
+      const ctx = makeContext(
+        request,
+        OptionalAuthOnClass.prototype.handler,
+        OptionalAuthOnClass,
+      );
+
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(request).not.toHaveProperty('user');
+    });
+
+    it('should attach the payload to request.user with a valid token', async () => {
+      const token = jwtService.sign({ sub: 'user-1', email: 'a@example.com' });
+      const request: Record<string, unknown> = {
+        headers: { authorization: `Bearer ${token}` },
+      };
+
+      await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
+      expect(request.user).toMatchObject({
+        sub: 'user-1',
+        email: 'a@example.com',
+      });
+    });
+
+    it('should reject an expired token', async () => {
+      const token = jwtService.sign(
+        { sub: 'user-1', email: 'a@example.com' },
+        { expiresIn: -60 },
+      );
+      const ctx = contextFor({
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      await expect(guard.canActivate(ctx)).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it.each([
+      ['an invalid token', 'Bearer not-a-valid-jwt'],
+      ['a non-Bearer scheme', 'Basic dXNlcjpwYXNz'],
+      ['a Bearer prefix without token', 'Bearer '],
+      ['an empty value', ''],
+    ])('should reject a header with %s', async (_case, authorization) => {
+      const ctx = contextFor({ headers: { authorization } });
+
+      await expect(guard.canActivate(ctx)).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('should not validate the token when the route is also @Public()', async () => {
+      const request: Record<string, unknown> = {
+        headers: { authorization: 'Bearer not-a-valid-jwt' },
+      };
+      const ctx = makeContext(
+        request,
+        PublicAndOptionalAuth.prototype.handler,
+        PublicAndOptionalAuth,
+      );
+
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(request).not.toHaveProperty('user');
+    });
   });
 });

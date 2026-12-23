@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 12/16 completed
+**SIs:** 13/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -144,9 +144,14 @@
   - `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.13 — Autenticação Opcional
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 14/14 em jwt-auth.guard.spec.ts (9 novos); suíte completa 360/360 em 38 suítes (npm test, somado de 7 partes por pasta) e 139/139 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Sem desvio das ações técnicas. Header `Authorization` presente mas vazio conta como "com header" e responde 401. `@Public()` tem precedência quando aparece junto de `@OptionalAuth()`.
+  - Nenhuma rota usa `@OptionalAuth()` ainda: o comportamento por HTTP (critérios de aceite em rota real) só será exercitado no E2E do SI-03.14.
+  - **Para o SI-03.14:** em requisição anônima `request.user` é `undefined`, mas `@CurrentUser()` segue tipado como `JwtPayload`, então o compilador não acusa o acesso sem checagem.
+  - A execução única do `npm test` foi encerrada pelo Claude Code por pouca memória; o jest que sobrou no container foi encerrado e a suíte foi rodada em partes.
+  - `nestjs-worker` não reiniciado: ele não importa o `AuthModule`.
 
 ### SI-03.14 — Recurso do Vídeo
 - **Status:** pending
