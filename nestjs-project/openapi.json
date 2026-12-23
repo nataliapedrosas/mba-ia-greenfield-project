@@ -1011,6 +1011,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "VIDEO_QUEUE_UNAVAILABLE: Processing queue unavailable, the video is unchanged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1093,6 +1103,16 @@
           },
           "429": {
             "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VIDEO_QUEUE_UNAVAILABLE: Processing queue unavailable, the video is unchanged",
             "content": {
               "application/json": {
                 "schema": {

@@ -1,4 +1,7 @@
-import type { SharedBullAsyncConfiguration } from '@nestjs/bullmq';
+import type {
+  RegisterQueueAsyncOptions,
+  SharedBullAsyncConfiguration,
+} from '@nestjs/bullmq';
 import type { ConfigType } from '@nestjs/config';
 import queueConfig from './queue.config';
 
@@ -8,5 +11,18 @@ export const bullRootOptions: SharedBullAsyncConfiguration = {
   useFactory: (config: ConfigType<typeof queueConfig>) => ({
     connection: { host: config.host, port: config.port },
     prefix: config.prefix,
+  }),
+};
+
+// Producer only: a command issued while disconnected fails at once instead of
+// waiting in the ioredis offline queue. Workers keep the shared connection.
+export const bullProducerQueueOptions: RegisterQueueAsyncOptions = {
+  inject: [queueConfig.KEY],
+  useFactory: (config: ConfigType<typeof queueConfig>) => ({
+    connection: {
+      host: config.host,
+      port: config.port,
+      enableOfflineQueue: false,
+    },
   }),
 };

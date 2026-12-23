@@ -13,6 +13,7 @@ import {
   VideoJobLockedException,
   VideoNotFoundException,
   VideoNotReprocessableException,
+  VideoQueueUnavailableException,
 } from '../common/exceptions/domain.exception';
 import {
   InvalidPartListError,
@@ -34,7 +35,10 @@ import {
 import { toVideoResponse, VideoResponseDto } from './dto/video-response.dto';
 import { Video, VideoStatus } from './entities/video.entity';
 import { generatePublicId } from './public-id.util';
-import { VideoJobLockedError } from './video-queue.errors';
+import {
+  VideoJobLockedError,
+  VideoQueueUnavailableError,
+} from './video-queue.errors';
 import { VideoQueueService } from './video-queue.service';
 import {
   DOWNLOAD_URL_EXPIRES_IN_SECONDS,
@@ -50,6 +54,9 @@ import {
   videoThumbnailKey,
 } from './videos.constants';
 import { randomUUID } from 'node:crypto';
+
+const describeCause = ({ cause }: Error): string =>
+  cause instanceof Error ? (cause.stack ?? cause.message) : String(cause);
 
 @Injectable()
 export class VideosService {
@@ -207,8 +214,8 @@ export class VideosService {
    * multipart (410/422) and size (422).
    *
    * The row stays locked until the commit, which serializes concurrent calls.
-   * The job is enqueued before the commit: if that fails the video stays a
-   * draft, and calling again recovers it from the object already in storage.
+   * The job is enqueued before the commit: if that fails (503 when the queue is
+   * unavailable) the video stays a draft, and calling again recovers it from the object already in storage.
    */
   async completeUpload(
     userId: string,
@@ -247,7 +254,9 @@ export class VideosService {
         await manager.update(Video, video.id, {
           status: VideoStatus.PROCESSING,
         });
-        await this.videoQueueService.enqueue(video.id);
+        await this.runQueueOperation(() =>
+          this.videoQueueService.enqueue(video.id),
+        );
         video.status = VideoStatus.PROCESSING;
         return { video, sizeMismatch: false };
       });
@@ -315,7 +324,9 @@ export class VideosService {
       await manager.update(Video, video.id, {
         status: VideoStatus.PROCESSING,
       });
-      await this.requeueProcessing(video.id);
+      await this.runQueueOperation(() =>
+        this.videoQueueService.requeue(video.id),
+      );
       return {
         id: video.public_id,
         title: video.title,
@@ -403,11 +414,22 @@ export class VideosService {
     return video;
   }
 
-  private async requeueProcessing(videoId: string): Promise<void> {
+  /**
+   * Turns the queue errors into domain exceptions, logging the original one.
+   * Thrown inside the transaction, so the rollback releases the row.
+   */
+  private async runQueueOperation(
+    operation: () => Promise<void>,
+  ): Promise<void> {
     try {
-      await this.videoQueueService.requeue(videoId);
+      await operation();
     } catch (error) {
+      if (error instanceof VideoQueueUnavailableError) {
+        this.logger.error(error.message, describeCause(error));
+        throw new VideoQueueUnavailableException();
+      }
       if (error instanceof VideoJobLockedError) {
+        this.logger.warn(`${error.message}: ${describeCause(error)}`);
         throw new VideoJobLockedException();
       }
       throw error;

@@ -83,7 +83,7 @@
   - A falha no `enqueue` é simulada com `jest.spyOn` no `VideoQueueService`; o restante usa a infra real.
   - ADV-2: o vídeo em `error` cai no ramo "fora de `draft`" e responde 202 com `status: "error"`, sem tocar storage nem fila. ADV-5: não há `ListParts`; `NoSuchUpload` do `CompleteMultipartUpload` segue para o `HeadObject`.
   - **Pendência para o SI-03.11:** como o `enqueue` acontece antes do commit, o worker pode pegar o job enquanto o vídeo ainda aparece como `draft`. Se apenas ignorar vídeo fora de `processing`, o job é concluído e removido e o vídeo fica preso em `processing`. O consumer precisa ler a linha com lock (espera o commit) ou tratar `draft` como tentativa a repetir.
-  - **Risco não medido:** com o Redis fora, a documentação do BullMQ diz que o `add` espera a reconexão em vez de falhar; a requisição ficaria presa com o lock da linha e uma conexão do banco. A config atual (`bull.config.ts`) não define `enableOfflineQueue: false` para o produtor. **Tarefa separada, antes do fechamento:** avaliar essa opção no produtor (ainda não testada). Tratar junto com o timeout do cliente S3 (SI-03.9).
+  - **Risco não medido:** com o Redis fora, a documentação do BullMQ diz que o `add` espera a reconexão em vez de falhar; a requisição ficaria presa com o lock da linha e uma conexão do banco. A config atual (`bull.config.ts`) não define `enableOfflineQueue: false` para o produtor. **Tarefa separada, antes do fechamento:** avaliar essa opção no produtor (ainda não testada). Tratar junto com o timeout do cliente S3 (SI-03.9). **Resolvida a parte do Redis** (ver "Tarefa separada — Redis indisponível no produtor", no fim); o timeout do S3 continua pendente.
   - Correção no E2E: `storage.clear()` do throttler deixava os timers ativos, e um timer órfão derrubava testes com `TypeError` quando a suíte passava de 60s; o spec agora cancela os timers antes de limpar. `test/auth.e2e-spec.ts` usa o mesmo padrão e não foi alterado. **Tarefa separada, antes do fechamento:** aplicar lá a mesma correção.
   - A primeira execução isolada do E2E estourou o timeout de 60s no `beforeAll` (nenhum teste rodou); a repetição, sem mudança, passou. Causa provável, não medida: cache frio do `ts-jest`.
   - `openapi.json` não foi regenerado (SI-03.16).
@@ -137,7 +137,7 @@
   - A resposta reutiliza `CompleteUploadResponseDto` (mesmo formato `{ id, title, status }`); no OpenAPI, o schema aparece com esse nome.
   - `failure_code` e `failure_message` permanecem gravados enquanto o vídeo volta a `processing` (o Data Model só os anula em `ready`).
   - O job travado do E2E é real: um `Worker` sem processador faz `getNextJob` e mantém o lock.
-  - **Risco não medido:** o `headObject` e o `requeue` rodam com o lock da linha e uma conexão do banco presos; valem as **tarefas separadas** de timeout do cliente S3 (SI-03.9) e do Redis no produtor (SI-03.8).
+  - **Risco não medido:** o `headObject` e o `requeue` rodam com o lock da linha e uma conexão do banco presos; valem as **tarefas separadas** de timeout do cliente S3 (SI-03.9) e do Redis no produtor (SI-03.8, já resolvida).
   - Segue o risco do SI-03.11: um vídeo preso em `processing` não é recuperável pelo `reprocess`, que só aceita `error`.
   - A primeira execução do `npm test` completo foi encerrada pelo Claude Code por pouca memória no host; o jest que sobrou no container foi encerrado e a suíte refeita. A execução que passou levou cerca de 83 min (causa provável, não medida: pouca memória).
   - `nestjs-worker` reiniciado (ele importa `videos.constants.ts`): conectou ao Redis sem erro, cerca de 4,5 min depois do start.
@@ -191,3 +191,16 @@
   - A primeira execução do `npm run test:e2e` completo foi encerrada pelo Claude Code por pouca memória; o jest que sobrou no container foi encerrado e a suíte refeita.
   - `npm run build` não foi executado neste SI.
   - `nestjs-worker` não reiniciado: nada que o worker usa foi alterado.
+
+### Tarefa separada — Redis indisponível no produtor (SI-03.8 e SI-03.12)
+- **Status:** completed
+- **Tests:** 186 unitários e de integração em `src/videos`, `src/common` e `src/config`; 212/212 E2E nos 7 arquivos (`npm run test:e2e` executado em 3 lotes); lint e tsc sem erro. A suíte completa de unit e integração fica para o fechamento
+- **Observations:**
+  - Reproduzido antes da correção: com o Redis inacessível desde o boot, `upload/complete` ficava pendente com a linha bloqueada e uma sessão `idle in transaction`; `enableOfflineQueue: false` sozinho não resolvia esse caso.
+  - Solução: `enableOfflineQueue: false` só no produtor (`bullProducerQueueOptions`; a conexão do Worker não mudou) e um prazo de 5s por requisição no `VideoQueueService`, que espera a conexão antes de enviar qualquer comando. Falha de conexão ou prazo vira 503 `VIDEO_QUEUE_UNAVAILABLE`, com o erro original no log. Plano, Swagger e `openapi.json` atualizados.
+  - Tempos medidos no E2E (`complete` / `reprocess`): nunca conectou 5139 / 5105 ms; conexão caiu 153 / 100 ms; Redis sem responder 5036 / 5025 ms.
+  - Desvio: `enableOfflineQueue: false` fazia o `queue.close()` falhar com o Redis desconectado (o `QUIT` é rejeitado) e o processo não encerrava. O `VideoQueueService` encerra o client no `onModuleDestroy` antes do fechamento.
+  - **Limitação conhecida:** se o Redis travar (ou a conexão cair) depois de receber o comando, ele ainda pode ser aplicado depois do 503. O worker ignora vídeo que não está em `processing`; há uma janela estreita, não testada, em que uma nova tentativa coincide com esse job antigo (mesmo `jobId`) e o vídeo fica preso em `processing`.
+  - O prazo cobre só a fila; as chamadas ao storage na mesma requisição continuam sem timeout (tarefa do cliente S3, SI-03.9).
+  - `nestjs-worker` não reiniciado: o comportamento dele não mudou.
+

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError } from 'typeorm';
@@ -8,6 +9,7 @@ import {
   UploadExpiredException,
   UploadSizeMismatchException,
   VideoJobLockedException,
+  VideoQueueUnavailableException,
   VideoNotFoundException,
   VideoNotReprocessableException,
 } from '../common/exceptions/domain.exception';
@@ -23,7 +25,10 @@ import {
   PUBLIC_ID_MAX_ATTEMPTS,
   UPLOAD_PART_SIZE_BYTES,
 } from './videos.constants';
-import { VideoJobLockedError } from './video-queue.errors';
+import {
+  VideoJobLockedError,
+  VideoQueueUnavailableError,
+} from './video-queue.errors';
 import { VideoQueueService } from './video-queue.service';
 import { VideosService } from './videos.service';
 
@@ -530,6 +535,27 @@ describe('VideosService', () => {
 
       expect(committed).toBe(false);
     });
+
+    it('should roll back, log the cause and answer VIDEO_QUEUE_UNAVAILABLE', async () => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      videoQueueService.enqueue.mockRejectedValueOnce(
+        new VideoQueueUnavailableError(
+          'internal-uuid',
+          new Error('Connection is closed.'),
+        ),
+      );
+
+      await expect(complete()).rejects.toBeInstanceOf(
+        VideoQueueUnavailableException,
+      );
+
+      expect(committed).toBe(false);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('internal-uuid'),
+        expect.stringContaining('Connection is closed.'),
+      );
+      log.mockRestore();
+    });
   });
 
   describe('cancelUpload', () => {
@@ -761,6 +787,24 @@ describe('VideosService', () => {
       await expect(reprocess()).rejects.toBeInstanceOf(VideoJobLockedException);
 
       expect(committed).toBe(false);
+    });
+
+    it('should roll back and answer VIDEO_QUEUE_UNAVAILABLE', async () => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      videoQueueService.requeue.mockRejectedValueOnce(
+        new VideoQueueUnavailableError('internal-uuid', new Error('timeout')),
+      );
+
+      await expect(reprocess()).rejects.toBeInstanceOf(
+        VideoQueueUnavailableException,
+      );
+
+      expect(committed).toBe(false);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('internal-uuid'),
+        expect.stringContaining('timeout'),
+      );
+      log.mockRestore();
     });
 
     it('should roll back and keep any other queue error', async () => {

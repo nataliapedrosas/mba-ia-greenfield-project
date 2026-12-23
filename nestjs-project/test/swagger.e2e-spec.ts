@@ -49,7 +49,7 @@ const VIDEO_ROUTES: [string, string, string[], object[]][] = [
   [
     'post',
     '/videos/{id}/upload/complete',
-    ['202', '400', '401', '404', '410', '422', '429'],
+    ['202', '400', '401', '404', '410', '422', '429', '503'],
     REQUIRED_TOKEN,
   ],
   [
@@ -61,7 +61,7 @@ const VIDEO_ROUTES: [string, string, string[], object[]][] = [
   [
     'post',
     '/videos/{id}/reprocess',
-    ['202', '401', '404', '409', '422', '429'],
+    ['202', '401', '404', '409', '422', '429', '503'],
     REQUIRED_TOKEN,
   ],
   ['get', '/videos/{id}', ['200', '401', '404', '429'], OPTIONAL_TOKEN],

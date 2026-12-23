@@ -102,3 +102,13 @@ export class VideoJobLockedException extends DomainException {
     );
   }
 }
+
+export class VideoQueueUnavailableException extends DomainException {
+  constructor() {
+    super(
+      'VIDEO_QUEUE_UNAVAILABLE',
+      503,
+      'Video processing is temporarily unavailable, try again later',
+    );
+  }
+}

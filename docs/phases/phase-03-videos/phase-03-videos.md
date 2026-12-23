@@ -612,7 +612,9 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 3. Multipart inexistente (`NoSuchUpload`) — `HeadObject`: objeto presente segue para 5; ausente responde 410 UPLOAD_EXPIRED
 4. Multipart existente — `CompleteMultipartUpload`; lista recusada responde 422 INVALID_UPLOAD_PARTS (vídeo continua `draft`, multipart não é abortado)
 5. `HeadObject` — tamanho diferente do declarado ou acima de 10000000000 responde 422 UPLOAD_SIZE_MISMATCH (apaga o objeto, vídeo vai a `error`, nada é enfileirado)
-6. Enfileiramento — 202
+6. Enfileiramento — 202; fila indisponível responde 503 VIDEO_QUEUE_UNAVAILABLE (rollback, vídeo continua `draft`)
+
+**Revisão após o SI-03.12 (503 na conclusão):** com o Redis indisponível, o `add` do BullMQ esperava a reconexão sem limite e a requisição mantinha o lock da linha e uma conexão do banco. O produtor passou a usar `enableOfflineQueue: false` e um prazo de 5s para os comandos de fila de cada requisição; a conexão do Worker não mudou. Como o multipart já foi concluído no storage, até a nova conclusão dar certo `part-urls` e `parts` respondem 410 UPLOAD_EXPIRED; repetir a conclusão recupera pelo `HeadObject` (passo 3).
 
 ---
 
@@ -636,6 +638,9 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 - 422 VIDEO_NOT_REPROCESSABLE: `failure_code` permanente
 - 422 VIDEO_NOT_REPROCESSABLE: objeto ausente no storage
 - 409 VIDEO_JOB_LOCKED: job anterior ainda travado pelo worker (o vídeo permanece em `error`)
+- 503 VIDEO_QUEUE_UNAVAILABLE: falha de conexão com o Redis ou prazo esgotado (o vídeo permanece em `error`, com o mesmo `failure_code`)
+
+**Revisão após o SI-03.12 (503 no reprocessamento):** mesmo motivo da conclusão do upload. `getJob`, `remove` e `add` dividem um único prazo de 5s. Falha de conexão no `remove()` passa a responder 503; o 409 VIDEO_JOB_LOCKED continua para as demais falhas do `remove()`.
 
 ---
 
@@ -706,7 +711,8 @@ Formato herdado da Fase 02: `{ statusCode, error, message }`. Todas as exceçõe
 | UPLOAD_SIZE_MISMATCH | 422 | UploadSizeMismatchException | Uploaded file size does not match the declared size | Conclusão com tamanho real divergente |
 | INVALID_UPLOAD_PARTS | 422 | InvalidUploadPartsException | Uploaded parts list was rejected | S3 recusa a lista no `CompleteMultipartUpload` |
 | VIDEO_NOT_REPROCESSABLE | 422 | VideoNotReprocessableException | Video cannot be reprocessed | Falha permanente ou objeto ausente |
-| VIDEO_JOB_LOCKED | 409 | VideoJobLockedException | Processing job is still locked, try again later | `job.remove()` falha no `reprocess` |
+| VIDEO_JOB_LOCKED | 409 | VideoJobLockedException | Processing job is still locked, try again later | `job.remove()` falha no `reprocess`, exceto por conexão ou prazo |
+| VIDEO_QUEUE_UNAVAILABLE | 503 | VideoQueueUnavailableException | Video processing is temporarily unavailable, try again later | Redis indisponível ou prazo de 5s esgotado em `upload/complete` e `reprocess` _(revisão após o SI-03.12, ver API Contracts)_ |
 
 **Catálogo de `failure_code`** (valor persistido no vídeo, não é resposta de erro por si só):
 
