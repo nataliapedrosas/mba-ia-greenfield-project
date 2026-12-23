@@ -25,6 +25,7 @@ import { CompleteUploadResponseDto } from './dto/complete-upload-response.dto';
 import { CompleteUploadDto } from './dto/complete-upload.dto';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
+import { MediaUrlResponseDto } from './dto/media-url-response.dto';
 import { PartUrlsDto } from './dto/part-urls.dto';
 import {
   PartUrlsResponseDto,
@@ -111,6 +112,78 @@ export class VideosController {
     @Param('id') id: string,
   ): Promise<VideoResponseDto> {
     return this.videosService.getVideo(id, user?.sub);
+  }
+
+  @Get(':id/stream')
+  @OptionalAuth()
+  @ApiSecurity({})
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Get a URL to stream a video',
+    description:
+      'Presigned URL of the original file, valid for 6 hours. Request it with Range straight from the storage.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Presigned URL of the original',
+    type: MediaUrlResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Invalid or expired access token',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or not ready, for its owner too',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Too many requests',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async getStreamUrl(
+    @CurrentUser() user: JwtPayload | undefined,
+    @Param('id') id: string,
+  ): Promise<MediaUrlResponseDto> {
+    return this.videosService.createStreamUrl(id, user?.sub);
+  }
+
+  @Get(':id/download')
+  @OptionalAuth()
+  @ApiSecurity({})
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Get a URL to download a video',
+    description:
+      'Presigned URL of the original file, valid for 1 hour. The storage answers it as an attachment named after the title.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Presigned URL that downloads the original',
+    type: MediaUrlResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Invalid or expired access token',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or not ready, for its owner too',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Too many requests',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async getDownloadUrl(
+    @CurrentUser() user: JwtPayload | undefined,
+    @Param('id') id: string,
+  ): Promise<MediaUrlResponseDto> {
+    return this.videosService.createOriginalDownloadUrl(id, user?.sub);
   }
 
   @Post(':id/upload/part-urls')

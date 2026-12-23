@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 14/16 completed
+**SIs:** 15/16 completed
 
 ### SI-03.1 — Dependencies e Configuration Namespaces
 - **Status:** completed
@@ -168,9 +168,16 @@
   - **Risco não testado:** `title` com byte nulo em `POST /videos` provavelmente também responde 500; o DTO não o recusa.
 
 ### SI-03.15 — Streaming e Download
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 12 unitários em content-disposition.util.spec.ts, 98 em videos.service.spec.ts (16 novos) e 51/51 no E2E `videos-playback.e2e-spec.ts` (30 novos; Postgres e MinIO reais); suíte completa 407/407 em 39 suítes (npm test, somado de 5 partes por pasta) e 195/195 (npm run test:e2e); lint e tsc sem erro
+- **Observations:**
+  - Sem desvio das ações técnicas. Além do previsto no plano: testes unitários do serviço; `dto/media-url-response.dto.ts`; constantes `STREAM_URL_EXPIRES_IN_SECONDS` e `DOWNLOAD_URL_EXPIRES_IN_SECONDS`.
+  - A regra de acesso do SI-03.14 saiu de `getVideo` para `VideosService.findVisibleByPublicId`, usada também por `stream` e `download`, que exigem `ready` em seguida. O comportamento de `GET /videos/{id}` não mudou.
+  - A API não confere se o original existe no storage antes de assinar: um vídeo `ready` sem objeto responde 200 e a URL falha no storage.
+  - `Range` e download testados com 256 KB de bytes aleatórios e URL em `minio:9000`; não testados pelo host (`localhost:9000`), por navegador (CORS) nem com arquivo grande.
+  - A primeira execução do `npm run test:e2e` completo foi encerrada pelo Claude Code por pouca memória; o jest que sobrou no container foi encerrado e a suíte refeita.
+  - `nestjs-worker` não reiniciado: `videos.constants.ts` só ganhou constantes que o worker não usa.
+  - `openapi.json` não foi regenerado (SI-03.16).
 
 ### SI-03.16 — OpenAPI, Fluxo Completo e Documentação
 - **Status:** pending

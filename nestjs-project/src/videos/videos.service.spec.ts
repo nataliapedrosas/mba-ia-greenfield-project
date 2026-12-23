@@ -944,4 +944,102 @@ describe('VideosService', () => {
       },
     );
   });
+
+  describe('media URLs', () => {
+    const OWNER = 'owner';
+    const OTHER = 'other';
+    const expiresAt = new Date('2026-12-21T12:00:00.000Z');
+    const signed = { url: 'http://storage/source', expiresAt };
+    const source = {
+      bucket: 'video-originals',
+      key: 'videos/internal-uuid/source',
+    };
+
+    const stored = (status: VideoStatus) =>
+      repository.findOne.mockResolvedValue({
+        id: 'internal-uuid',
+        public_id: 'abcdefghijk',
+        channel_id: CHANNEL_ID,
+        title: 'My video',
+        container: 'matroska,webm',
+        status,
+      });
+    const operations = [
+      [
+        'createStreamUrl',
+        (userId?: string) => service.createStreamUrl('abcdefghijk', userId),
+      ],
+      [
+        'createOriginalDownloadUrl',
+        (userId?: string) =>
+          service.createOriginalDownloadUrl('abcdefghijk', userId),
+      ],
+    ] as const;
+
+    beforeEach(() => {
+      channelsService.findByUserId.mockImplementation((userId: string) =>
+        Promise.resolve({
+          id: userId === OWNER ? CHANNEL_ID : 'another-channel',
+        }),
+      );
+      storageService.createDownloadUrl.mockResolvedValue(signed);
+    });
+
+    it('should sign the original for 6 hours to stream it', async () => {
+      stored(VideoStatus.READY);
+
+      await expect(
+        service.createStreamUrl('abcdefghijk', undefined),
+      ).resolves.toEqual(signed);
+      expect(storageService.createDownloadUrl).toHaveBeenCalledWith(
+        source,
+        6 * 3600,
+      );
+    });
+
+    it('should sign the original for 1 hour as an attachment to download it', async () => {
+      stored(VideoStatus.READY);
+
+      await expect(
+        service.createOriginalDownloadUrl('abcdefghijk', undefined),
+      ).resolves.toEqual(signed);
+      expect(storageService.createDownloadUrl).toHaveBeenCalledWith(
+        source,
+        3600,
+        `attachment; filename="My video.webm"; filename*=UTF-8''My%20video.webm`,
+      );
+    });
+
+    describe.each(operations)('%s', (_name, run) => {
+      it.each([undefined, OWNER, OTHER])(
+        'should sign a ready video for the caller %s',
+        async (userId) => {
+          stored(VideoStatus.READY);
+
+          await expect(run(userId)).resolves.toEqual(signed);
+        },
+      );
+
+      it.each([VideoStatus.DRAFT, VideoStatus.PROCESSING, VideoStatus.ERROR])(
+        'should answer 404 for a %s video, to its owner too',
+        async (status) => {
+          stored(status);
+
+          for (const userId of [undefined, OWNER, OTHER]) {
+            await expect(run(userId)).rejects.toBeInstanceOf(
+              VideoNotFoundException,
+            );
+          }
+          expect(storageService.createDownloadUrl).not.toHaveBeenCalled();
+        },
+      );
+
+      it('should answer 404 for an unknown id', async () => {
+        repository.findOne.mockResolvedValue(null);
+
+        await expect(run(OWNER)).rejects.toBeInstanceOf(VideoNotFoundException);
+        expect(storageService.createDownloadUrl).not.toHaveBeenCalled();
+      });
+    });
+  });
 });

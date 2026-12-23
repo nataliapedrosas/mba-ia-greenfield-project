@@ -22,8 +22,10 @@ import { StorageService } from '../storage/storage.service';
 import type { ObjectLocation, UploadedPart } from '../storage/storage.types';
 import { CompleteUploadResponseDto } from './dto/complete-upload-response.dto';
 import { CompleteUploadDto } from './dto/complete-upload.dto';
+import { buildContentDisposition } from './content-disposition.util';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
+import { MediaUrlResponseDto } from './dto/media-url-response.dto';
 import { PartUrlsDto } from './dto/part-urls.dto';
 import {
   PartUrlsResponseDto,
@@ -35,9 +37,11 @@ import { generatePublicId } from './public-id.util';
 import { VideoJobLockedError } from './video-queue.errors';
 import { VideoQueueService } from './video-queue.service';
 import {
+  DOWNLOAD_URL_EXPIRES_IN_SECONDS,
   PERMANENT_FAILURE_CODES,
   PUBLIC_ID_COLUMN,
   PUBLIC_ID_MAX_ATTEMPTS,
+  STREAM_URL_EXPIRES_IN_SECONDS,
   THUMBNAIL_URL_EXPIRES_IN_SECONDS,
   UPLOAD_PART_SIZE_BYTES,
   UPLOAD_PART_URL_EXPIRES_IN_SECONDS,
@@ -114,16 +118,12 @@ export class VideosService {
     return this.findByPublicId(publicId, { channel: { user_id: userId } });
   }
 
-  /**
-   * Returns the video resource. The owner sees it in any status; everyone else,
-   * anonymous included, only when ready, and otherwise gets the same 404 as for
-   * an unknown ID.
-   */
+  /** Returns the video resource to whoever the access policy lets see it. */
   async getVideo(
     publicId: string,
     userId: string | undefined,
   ): Promise<VideoResponseDto> {
-    const video = await this.findByPublicId(publicId);
+    const video = await this.findVisibleByPublicId(publicId, userId);
 
     if (video.status === VideoStatus.READY) {
       const thumbnail = await this.storageService.createDownloadUrl(
@@ -136,13 +136,36 @@ export class VideosService {
       return toVideoResponse(video, { thumbnail });
     }
 
-    if (!(await this.isOwner(video, userId))) {
-      throw new VideoNotFoundException();
-    }
     return toVideoResponse(video, {
       failureCode:
         video.status === VideoStatus.ERROR ? video.failure_code : null,
     });
+  }
+
+  /** Signs the original for playback, valid for 6h. */
+  async createStreamUrl(
+    publicId: string,
+    userId: string | undefined,
+  ): Promise<MediaUrlResponseDto> {
+    const video = await this.findPlayableByPublicId(publicId, userId);
+    return this.storageService.createDownloadUrl(
+      this.sourceLocation(video.id),
+      STREAM_URL_EXPIRES_IN_SECONDS,
+    );
+  }
+
+  /** Signs the original to be saved under the video title, valid for 1h. */
+  async createOriginalDownloadUrl(
+    publicId: string,
+    userId: string | undefined,
+  ): Promise<MediaUrlResponseDto> {
+    const video = await this.findPlayableByPublicId(publicId, userId);
+    return this.storageService.createDownloadUrl(
+      this.sourceLocation(video.id),
+      DOWNLOAD_URL_EXPIRES_IN_SECONDS,
+      // A ready video always has the container reported by ffprobe.
+      buildContentDisposition(video.title, video.container!),
+    );
   }
 
   /** Signs the requested parts of an open upload, valid for 1h. */
@@ -315,6 +338,42 @@ export class VideosService {
     });
     if (!video) throw new VideoNotFoundException();
     return video;
+  }
+
+  /**
+   * The access policy: the owner sees the video in any status; everyone else,
+   * anonymous included, only when ready, and otherwise gets the same 404 as for
+   * an unknown ID.
+   */
+  private async findVisibleByPublicId(
+    publicId: string,
+    userId: string | undefined,
+  ): Promise<Video> {
+    const video = await this.findByPublicId(publicId);
+    if (
+      video.status !== VideoStatus.READY &&
+      !(await this.isOwner(video, userId))
+    ) {
+      throw new VideoNotFoundException();
+    }
+    return video;
+  }
+
+  /** A visible video whose media can be delivered: only a ready one, owner included. */
+  private async findPlayableByPublicId(
+    publicId: string,
+    userId: string | undefined,
+  ): Promise<Video> {
+    const video = await this.findVisibleByPublicId(publicId, userId);
+    if (video.status !== VideoStatus.READY) throw new VideoNotFoundException();
+    return video;
+  }
+
+  private sourceLocation(videoId: string): ObjectLocation {
+    return {
+      bucket: this.storage.bucketOriginals,
+      key: videoSourceKey(videoId),
+    };
   }
 
   /**

@@ -17,6 +17,12 @@ export const UPLOAD_PART_URL_EXPIRES_IN_SECONDS = 3600;
 // Validity of the presigned URL of the thumbnail.
 export const THUMBNAIL_URL_EXPIRES_IN_SECONDS = 3600;
 
+// Validity of the presigned URL of the original, by use. A player makes many
+// Range requests while playing, all with the same URL; a download only has its
+// signature checked when the transfer starts.
+export const STREAM_URL_EXPIRES_IN_SECONDS = 6 * 3600;
+export const DOWNLOAD_URL_EXPIRES_IN_SECONDS = 3600;
+
 // failure_code values that a new processing attempt cannot fix.
 export const PERMANENT_FAILURE_CODES: ReadonlySet<string> = new Set([
   'UPLOAD_SIZE_MISMATCH',
