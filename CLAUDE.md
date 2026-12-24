@@ -2,29 +2,33 @@
 
 ## Project Overview
 
-StreamTube — a video sharing platform (YouTube-like). Users can upload, manage, and publish videos. Anonymous users can watch freely; social features (comments, subscriptions, likes) require authentication.
+StreamTube — a video sharing platform (YouTube-like). Product vision: users upload, manage, and publish videos; anonymous users watch freely; social features (comments, subscriptions, likes) require authentication.
+
+Available today in the backend: account registration, email confirmation, login, logout, password recovery, and video upload, processing, streaming and download. Planned for later phases: video management and publishing (04), the watch page (05), social features (06), and the home page and search (07).
 
 More info in the project overview: [docs/project-plan.md](docs/project-plan.md)
 
 ## Repository Structure
 
-This is a monorepo with two main areas:
+This is a monorepo with three main areas:
 
-- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for users, channels, videos, comments, etc.
+- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for auth, users, channels, videos, mail and storage, plus the video processing worker; comments and other social features are planned (Phase 06).
 - `docs/` — Project documentation, architecture diagrams, and planning.
-- `next-frontend/` (Next.js) — not yet initialized
+- `next-frontend/` — Web frontend (Next.js 16, App Router): signup, login and forgot-password screens with their BFF route handlers under `app/api/auth/`; no video screens yet.
 
 ## Architecture (C4 Container Diagram)
 
 See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
 
-- **Frontend** (Next.js) → calls API via REST, streams from Object Storage
-- **API** (Nest.js) → business rules, auth, reads/writes DB, uploads to storage, publishes jobs to queue, sends emails
+- **Frontend** (Next.js) → calls API via REST; video UI, including streaming from Object Storage, is planned
+- **API** (Nest.js) → business rules, auth, reads/writes DB, starts and completes video multipart uploads and signs storage URLs, publishes jobs to queue, sends emails
 - **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
-- **Database** (PostgreSQL) → users, channels, videos, comments, likes
-- **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
+- **Database** (PostgreSQL) → users, channels, videos; comments and likes are planned (Phase 06)
+- **Object Storage** (S3/MinIO) → video files and thumbnails; the client sends and reads video bytes directly, through presigned URLs
+- **Message Queue** (Redis + BullMQ) → video processing job queue
 - **Email Service** (SMTP) → account confirmation and password recovery
+
+Video upload, processing and playback are detailed in [nestjs-project/CLAUDE.md → Videos Module (Phase 03)](nestjs-project/CLAUDE.md#videos-module-phase-03).
 
 ## Docker Networking
 

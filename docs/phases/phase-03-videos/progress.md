@@ -256,3 +256,13 @@
   - `nestjs-controllers.md`: documentado `@OptionalAuth()` e ajustada a regra de status (201, 200 e 202 em `POST`; 204 em qualquer rota de sucesso sem corpo de resposta).
   - **Desvio mantido:** `auth.module.spec.ts`, `users.module.spec.ts` e `channels.module.spec.ts` (Fase 02) têm o mesmo desvio de sufixo; são do repositório base e não foram alterados.
   - **Divergência mantida:** o guia `.claude/skills/testing-guide-nestjs-project` classifica o teste de compilação de módulo como unitário (`*.module.spec.ts`), o que diverge de `nestjs-project/CLAUDE.md` quando o teste abre conexão com o banco. O guia não foi alterado porque é do repositório base; vale o `CLAUDE.md`.
+
+### Tarefa separada — Documentação de IA atualizada (fechamento da Fase 03)
+- **Status:** completed
+- **Tests:** não se aplica (só documentação; nenhum teste, lint ou `tsc` executado)
+- **Observations:**
+  - `CLAUDE.md` e `AGENTS.md` da raiz: fila (Redis + BullMQ), papel da API e do cliente no upload, estado do `next-frontend` e ponteiro para a seção de vídeos.
+  - `nestjs-project/CLAUDE.md` e `AGENTS.md`: serviços do Compose, verificações de prontidão, comandos do worker, `setup-env.ts`, pontos de entrada e a seção "Videos Module (Phase 03)".
+  - `software-arch.mermaid`: tecnologia da fila e relações com o storage; a do frontend está marcada como planejada, porque ainda não há tela de vídeo.
+  - Conteúdo conferido por leitura do código; os comandos documentados não foram executados.
+  - Ajuste após revisão: na raiz e no diagrama, o que é planejado (interface de vídeo, comentários, likes e demais fases futuras, conforme `docs/project-plan.md`) ficou separado do que existe; `npm test` descrito como unitários e de integração.
