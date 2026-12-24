@@ -8,7 +8,7 @@ describe('WorkerModule', () => {
     const module = await Test.createTestingModule({
       imports: [WorkerModule],
     })
-      // Unit test: the real queue would open a Redis connection.
+      // The real queue would open a Redis connection.
       .overrideProvider(getQueueToken('video-processing'))
       .useValue({})
       .compile();

@@ -66,7 +66,7 @@ Escopo: somente `nestjs-project/`. `next-frontend/` não é alterado nesta fase.
 
 | File | Layer | Verifies |
 |------|-------|----------|
-| `src/worker.module.spec.ts` | Unit | Módulo do worker compila |
+| `src/worker.module.integration-spec.ts` | Integration | Módulo do worker compila |
 
 **Dependencies:** SI-03.1
 
@@ -189,7 +189,7 @@ Escopo: somente `nestjs-project/`. `next-frontend/` não é alterado nesta fase.
 | `src/videos/public-id.util.spec.ts` | Unit | 11 caracteres, alfabeto base64url |
 | `src/videos/videos.service.spec.ts` | Unit | `partCount`, nova tentativa em colisão, abort quando o insert falha |
 | `src/videos/videos.service.integration-spec.ts` | Integration | Draft persistido no canal do usuário com `upload_id`; multipart existe no MinIO |
-| `src/videos/videos.module.spec.ts` | Unit | Módulo compila com TypeORM, storage e fila |
+| `src/videos/videos.module.integration-spec.ts` | Integration | Módulo compila com TypeORM, storage e fila |
 | `test/videos-upload.e2e-spec.ts` | E2E | 201; 400 para MIME, tamanho, título vazio e campo desconhecido; 401 sem token; limite acima de 10 req/60s |
 
 **Dependencies:** SI-03.3, SI-03.4, SI-03.5
@@ -354,7 +354,7 @@ Escopo: somente `nestjs-project/`. `next-frontend/` não é alterado nesta fase.
 |------|-------|----------|
 | `src/video-processing/video.processor.spec.ts` | Unit | Idempotência, falha permanente sem retry, retry transitório, limpeza em `finally` |
 | `src/video-processing/video.processor.integration-spec.ts` | Integration | Fila, MinIO e banco reais: `processing` → `ready` com thumbnail; arquivo inválido → `error` |
-| `src/worker.module.spec.ts` | Unit | Módulo completo compila |
+| `src/worker.module.integration-spec.ts` | Integration | Módulo completo compila |
 
 **Dependencies:** SI-03.2, SI-03.3, SI-03.4, SI-03.5, SI-03.10
 

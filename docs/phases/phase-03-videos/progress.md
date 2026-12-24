@@ -242,8 +242,17 @@
   - `nestjs-testing.md` e `auth-jwt.md`: cancelar os timers do throttler com `onApplicationShutdown()` antes de `storage.clear()`.
   - Nenhuma cópia das orientações antigas em `CLAUDE.md`, `AGENTS.md`, `.agents/`, `.codex/` ou `.claude/skills`.
   - **Contradições encontradas e não corrigidas:**
-    - `videos.module.spec.ts` e `worker.module.spec.ts` abrem conexão com o banco, e `nestjs-project/CLAUDE.md` exige o sufixo `integration-spec` nesse caso.
-    - `nestjs-controllers.md` descreve só `@Public()` como exceção à autenticação; não menciona `@OptionalAuth()`.
-    - `nestjs-controllers.md` pede 201 em `POST`; as rotas de vídeo usam também 200 e 202.
+    - `videos.module.spec.ts` e `worker.module.spec.ts` abrem conexão com o banco, e `nestjs-project/CLAUDE.md` exige o sufixo `integration-spec` nesse caso. **Resolvida** (ver "Tarefa separada — Ajustes de convenção", no fim).
+    - `nestjs-controllers.md` descreve só `@Public()` como exceção à autenticação; não menciona `@OptionalAuth()`. **Resolvida** (ver "Tarefa separada — Ajustes de convenção", no fim).
+    - `nestjs-controllers.md` pede 201 em `POST`; as rotas de vídeo usam também 200 e 202. **Resolvida** (ver "Tarefa separada — Ajustes de convenção", no fim).
     - `nestjs-common-conventions.md` proíbe Promise sem `await`; `VideoQueueService.onModuleInit` faz isso de propósito.
     - `nestjs-services.md` exige `throw` em todo `catch` de requisição; `abortUploadAfterFailure` só loga (o erro original é relançado por quem chama).
+
+### Tarefa separada — Ajustes de convenção (fechamento da Fase 03)
+- **Status:** completed
+- **Tests:** 1/1 em `videos.module.integration-spec.ts` e 1/1 em `worker.module.integration-spec.ts`, um por vez (`--runInBand`); ESLint sem `--fix` nos dois arquivos e `tsc` sem erro; `jest --listTests` mostra os dois nomes novos e nenhum antigo. A suíte completa fica para o fechamento
+- **Observations:**
+  - `videos.module.spec.ts` e `worker.module.spec.ts` renomeados para `*.integration-spec.ts` (`git mv`); no do worker, só o comentário mudou. O plano foi atualizado; o histórico dos SIs mantém os nomes antigos.
+  - `nestjs-controllers.md`: documentado `@OptionalAuth()` e ajustada a regra de status (201, 200 e 202 em `POST`; 204 em qualquer rota de sucesso sem corpo de resposta).
+  - **Desvio mantido:** `auth.module.spec.ts`, `users.module.spec.ts` e `channels.module.spec.ts` (Fase 02) têm o mesmo desvio de sufixo; são do repositório base e não foram alterados.
+  - **Divergência mantida:** o guia `.claude/skills/testing-guide-nestjs-project` classifica o teste de compilação de módulo como unitário (`*.module.spec.ts`), o que diverge de `nestjs-project/CLAUDE.md` quando o teste abre conexão com o banco. O guia não foi alterado porque é do repositório base; vale o `CLAUDE.md`.

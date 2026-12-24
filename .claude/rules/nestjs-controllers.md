@@ -22,6 +22,36 @@ When you add a new controller anywhere in the project (videos, comments, channel
 
 Do not invert the convention by trying to apply the JWT guard locally — the guard is global and stays global.
 
+### Optional authentication: `@OptionalAuth()`
+
+Use `@OptionalAuth()` on a route that anonymous users can call but whose result depends on who is calling — e.g. `GET /videos/:id`, `GET /videos/:id/stream` and `GET /videos/:id/download`, where the owner is told apart from everyone else. If the response never depends on the caller, use `@Public()`; if a user is required, use neither.
+
+```typescript
+import { OptionalAuth } from '../auth/decorators/optional-auth.decorator';
+
+@Get(':id')
+@OptionalAuth()
+// An empty requirement next to the bearer one documents the token as optional.
+@ApiSecurity({})
+@ApiBearerAuth('access-token')
+getVideo(
+  @CurrentUser() user: JwtPayload | undefined,
+  @Param('id') id: string,
+) { ... }
+```
+
+How `JwtAuthGuard` handles these routes:
+
+| Request | Result |
+|---|---|
+| No `Authorization` header | Allowed as anonymous; `@CurrentUser()` is `undefined` |
+| Valid bearer token | Allowed; `@CurrentUser()` is the `JwtPayload` |
+| Invalid or expired token, non-`Bearer` or empty header | 401 — never downgraded to anonymous |
+
+- Type the parameter as `JwtPayload | undefined` by hand: the compiler does not require it.
+- Keep `@ApiBearerAuth('access-token')`, add `@ApiSecurity({})`, and document the 401 with an `@ApiResponse`.
+- Do not combine it with `@Public()`, which takes precedence: the token would be ignored and the user would always be `undefined`.
+
 For auth-domain rules (token rotation, `jti`, password reset flow, etc.) see `auth-jwt.md`.
 
 ## REST Compliance
@@ -29,7 +59,11 @@ For auth-domain rules (token rotation, `jti`, password reset flow, etc.) see `au
 Controllers are the HTTP layer — they must follow the REST. When editing a controller, enforce:
 
 - Use the correct HTTP method decorator (`@Get`, `@Post`, `@Patch`, `@Delete`) matching the operation semantics
-- Return the correct status code: `@HttpCode(201)` for POST, `@HttpCode(204)` for DELETE with no body
+- Return the correct status code. `@Post` answers 201 by default; choose by what the call does:
+  - 201 — POST that creates a resource: `POST /videos`, `POST /auth/register`
+  - 200 (`@HttpCode(HttpStatus.OK)`) — POST that only returns a result: `POST /videos/:id/upload/part-urls`, `POST /auth/login`
+  - 202 (`@HttpCode(HttpStatus.ACCEPTED)`) — POST that accepts asynchronous processing: `POST /videos/:id/upload/complete`, `POST /videos/:id/reprocess`
+  - 204 (`@HttpCode(HttpStatus.NO_CONTENT)`) — any successful route with no response body, whatever the method: `DELETE /videos/:id/upload`, `POST /auth/logout`, `GET /auth/confirm-email`
 - Use plural nouns in `@Controller('resources')` — e.g., `@Controller('users')`, not `@Controller('user')`
 - Nest sub-resources: `@Controller('channels/:channelId/videos')`
 
@@ -86,7 +120,7 @@ Error responses must reference the shared `ApiErrorEnvelope` DTO (`nestjs-projec
 
 ### Authenticated endpoints
 
-Protected handlers (those without `@Public()`) must include `@ApiBearerAuth('access-token')` so Swagger UI offers the Authorize button and includes the `Authorization: Bearer …` header in try-it-out calls. Methods marked `@Public()` must **not** carry `@ApiBearerAuth` — that would falsely advertise the endpoint as requiring auth.
+Protected handlers (those without `@Public()`), including `@OptionalAuth()` ones, must include `@ApiBearerAuth('access-token')` so Swagger UI offers the Authorize button and includes the `Authorization: Bearer …` header in try-it-out calls. Methods marked `@Public()` must **not** carry `@ApiBearerAuth` — that would falsely advertise the endpoint as requiring auth.
 
 ```typescript
 @Get('me')
