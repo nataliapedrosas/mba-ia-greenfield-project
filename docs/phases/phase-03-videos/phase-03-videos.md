@@ -313,6 +313,7 @@ Escopo: somente `nestjs-project/`. `next-frontend/` não é alterado nesta fase.
 - `probe(path)`: saída JSON do `ffprobe` → duração, largura, altura, codec de vídeo, codec de áudio (ou `null`), container
 - `assertSupportedFormat`: MP4 (H.264; áudio AAC) ou WebM (VP8/VP9/AV1; áudio Opus/Vorbis); sem áudio é aceito (per `TD-07`)
 - `generateThumbnail`: JPEG de frame representativo (filtro `thumbnail`) amostrado entre 10% e 90% da duração; se a janela não produzir frame, usar o frame central
+  - Revisão de 2026-12-24: na janela, só os quadros-chave são decodificados (`-skip_frame nokey`); o frame central segue sem a opção (per `TD-04`)
 - Classificar erros: saída não zero ao ler o arquivo → `INVALID_MEDIA`; formato fora da lista → `UNSUPPORTED_MEDIA_FORMAT`; falha ao iniciar o processo, sinal ou erro de disco → transitório
 
 **Tests:**

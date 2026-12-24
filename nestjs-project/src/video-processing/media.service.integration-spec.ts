@@ -101,6 +101,23 @@ describe('MediaService (integration, real ffmpeg)', () => {
       ...h264,
       file('window.mp4'),
     );
+    // A single keyframe, at the start; only the central frame is red.
+    await ffmpeg(
+      ...['-f', 'lavfi', '-i', 'color=green:size=160x90:rate=10:duration=10'],
+      '-vf',
+      "drawbox=color=red:t=fill:enable='between(t,4.95,5.05)'",
+      ...h264,
+      ...['-g', '1000', '-sc_threshold', '0', file('one-keyframe.mp4')],
+    );
+    await ffmpeg(
+      ...['-f', 'lavfi', '-i', 'color=blue:size=64x64', '-frames:v', '1'],
+      file('cover.png'),
+    );
+    await ffmpeg(
+      ...['-i', file('window.mp4'), '-i', file('cover.png')],
+      ...['-map', '0', '-map', '1', '-c', 'copy'],
+      ...['-disposition:v:1', 'attached_pic', file('cover.mp4')],
+    );
   }, 120000);
 
   afterAll(async () => {
@@ -235,6 +252,33 @@ describe('MediaService (integration, real ffmpeg)', () => {
       expect(red).toBeGreaterThan(200);
       expect(green).toBeLessThan(50);
       expect(blue).toBeLessThan(50);
+    });
+
+    it('should take the central frame when the window has no keyframe', async () => {
+      const { stdout } = await exec('ffprobe', [
+        ...['-v', 'error', '-select_streams', 'v', '-skip_frame', 'nokey'],
+        ...['-show_entries', 'frame=pts_time', '-of', 'csv=p=0'],
+        file('one-keyframe.mp4'),
+      ]);
+      expect(stdout.trim().split('\n').map(parseFloat)).toEqual([0]);
+
+      await thumbnailOf('one-keyframe.mp4', 'one-keyframe.jpg');
+
+      const [red, green] = await averageColor('one-keyframe.jpg');
+      expect(red).toBeGreaterThan(200);
+      expect(green).toBeLessThan(50);
+    });
+
+    it('should leave the cover art out of the thumbnail', async () => {
+      await thumbnailOf('cover.mp4', 'cover.jpg');
+
+      await expect(service.probe(file('cover.jpg'))).resolves.toMatchObject({
+        width: 160,
+        height: 90,
+      });
+      const [red, green] = await averageColor('cover.jpg');
+      expect(red).toBeGreaterThan(200);
+      expect(green).toBeLessThan(50);
     });
 
     it('should keep the orientation of a rotated video', async () => {

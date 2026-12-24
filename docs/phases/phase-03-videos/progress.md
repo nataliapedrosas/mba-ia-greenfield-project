@@ -107,7 +107,7 @@
   - Sem desvio das ações técnicas. Além do previsto no plano: `media.constants.ts`, `media.errors.ts` (os permanentes trazem `failureCode`) e `media.types.ts`; `-protocol_whitelist file`, para um arquivo disfarçado de vídeo não abrir endereços de rede (coberto por teste).
   - Thumbnail: se a janela não produzir frame, tenta o frame central e depois o keyframe anterior a ele (`-noaccurate_seek`), o único que funciona em vídeo de 1 frame.
   - Arquivo sem stream de vídeo é `INVALID_MEDIA`; imagem (ex.: PNG), que o `ffprobe` lê como vídeo, é `UNSUPPORTED_MEDIA_FORMAT`. Disco cheio foi medido à parte (`/dev/full`: código 1, `No space left on device`, transitório); no teste é simulado.
-  - **Riscos não medidos:** a thumbnail decodifica de 10% a 90% do vídeo, então o tempo cresce com a duração; o filtro `thumbnail` guarda 30 frames em resolução original (estimativa de ~370 MB em 4K); os processos não têm timeout.
+  - **Riscos não medidos:** a thumbnail decodifica de 10% a 90% do vídeo, então o tempo cresce com a duração; o filtro `thumbnail` guarda 30 frames em resolução original (estimativa de ~370 MB em 4K); os processos não têm timeout. **Resolvido em parte** o custo de decodificação da thumbnail (ver "Tarefa separada — Thumbnail de vídeos longos", no fim); o timeout foi definido no SI-03.11.
   - `width`/`height` não consideram pixel não quadrado (SAR).
   - **Para o SI-03.11:** não há módulo de media (o plano não pede); registrar `MediaService` como provider no `WorkerModule` e passar a `generateThumbnail` a duração vinda do `probe`. Os erros do serviço trazem detalhe técnico (stderr), só para log.
   - `nestjs-worker` não reiniciado: ele ainda não usa o serviço.
@@ -275,3 +275,14 @@
   - `nestjs-project/.env.example`: `MAIL_FROM` inteiro entre aspas simples, com o mesmo conteúdo; antes a linha quebrava a leitura do arquivo pelo Docker Compose.
   - Conteúdo conferido por leitura do código; o passo a passo do README não foi executado.
   - Ajustes posteriores no `README.md`: instruções de `next-frontend/.env.local` no lugar do `.env.example` inexistente, `whiteboard.svg`, link do Figma "sem padrão" e nome da raiz na árvore.
+
+### Tarefa separada — Thumbnail de vídeos longos (SI-03.10)
+- **Status:** completed
+- **Tests:** 33/33 em media.service.spec.ts, 28/28 em media.service.integration-spec.ts (2 novos) e 9/9 em video.processor.integration-spec.ts; ESLint nos arquivos alterados e tsc sem erro. A suíte completa não foi executada
+- **Observations:**
+  - Problema: no teste manual com um MP4 de 9.901.814.952 bytes (25min52s, 1080p, 50 Mbps), o worker ficou de 5 a 6 minutos decodificando de 10% a 90% do vídeo para escolher o frame. O tempo crescia com a duração, e um vídeo válido de muitas horas poderia passar do limite de 60 min do ffmpeg e terminar em `error`.
+  - Solução: a primeira tentativa usa a opção de entrada `-skip_frame nokey` (ffmpeg 5.1.9 no container), que decodifica só os quadros-chave. As tentativas do frame central não mudaram e cobrem a janela sem quadro-chave (coberto por teste, que falhou no código anterior).
+  - Medição (2026-12-24): uma execução do ffmpeg no mesmo arquivo, com os argumentos do código novo: 168,1 s e pico de 248 MiB de memória residente, com JPEG de 1.416.022 bytes. O arquivo tem um quadro-chave a cada 2 s (conferido no primeiro minuto). Os 5 a 6 minutos anteriores vêm do teste manual, não de uma execução nas mesmas condições.
+  - **Limitação:** o ganho no arquivo real (cerca de metade do tempo) foi bem menor que o do ensaio fora do projeto (MP4 H.264 de 1,5 GB: de 29 s para 2,5 s). O ffmpeg ainda lê a janela inteira do arquivo; a leitura é a causa provável do tempo restante (inferido, não medido em separado). Em codecs em que a opção não ajuda (VP9 no ensaio), o tempo continua crescendo com a duração.
+  - Teste novo também para a capa embutida na thumbnail, que só era coberta na leitura de metadados (`probe`).
+  - O `nestjs-worker` não foi reiniciado: ele roda com `ts-node` sem watch e só usa o código novo depois de reiniciar.

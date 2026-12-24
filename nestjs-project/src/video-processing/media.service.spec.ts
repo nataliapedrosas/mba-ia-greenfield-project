@@ -263,6 +263,12 @@ describe('MediaService', () => {
         expect.arrayContaining(['-ss', '1.000000', '-t', '8.000000']),
       );
       expect(calls[0]).toContain('fps=3.750000,thumbnail=30');
+      // As an input option: it only applies to the decoder before `-i`.
+      expect(calls[0].slice(0, calls[0].indexOf('-i'))).toEqual(
+        expect.arrayContaining(['-skip_frame', 'nokey']),
+      );
+      expect(calls[1]).not.toContain('-skip_frame');
+      expect(calls[2]).not.toContain('-skip_frame');
       expect(calls[1]).toEqual(expect.arrayContaining(['-ss', '5.000000']));
       expect(calls[2]).toContain('-noaccurate_seek');
     });

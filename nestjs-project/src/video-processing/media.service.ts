@@ -119,6 +119,8 @@ export class MediaService {
     const attempts = [
       {
         seek: [
+          // Decoding only keyframes keeps the time of long videos down.
+          ...['-skip_frame', 'nokey'],
           ...['-ss', seconds(duration * THUMBNAIL_WINDOW.START)],
           ...['-t', seconds(window)],
         ],

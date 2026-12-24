@@ -200,6 +200,10 @@ O worker usa uma API fluent para formar e controlar subprocessos FFmpeg, em vez 
 
 **Libraries:** `node:child_process` (Node.js built-in; backend image `node:25.6.0-slim`); FFmpeg/ffprobe via base-image package (exact version not fixed here).
 
+**Revisions:**
+
+- 2026-12-24 — Thumbnail: na janela de 10% a 90%, o ffmpeg decodifica só os quadros-chave (opção de entrada `-skip_frame nokey`), e o filtro `thumbnail` escolhe entre eles. As tentativas do frame central seguem sem a opção. Rationale: decodificar a janela inteira fazia o tempo crescer com a duração (5 a 6 min em um MP4 de 25min52s). Ver "Tarefa separada — Thumbnail de vídeos longos" em `docs/phases/phase-03-videos/progress.md`.
+
 ---
 
 ## TD-05: Identificador e URL pública única do vídeo
