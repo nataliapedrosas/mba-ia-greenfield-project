@@ -302,6 +302,7 @@ describe('Video storage unavailable (e2e)', () => {
     });
     await queue.obliterate({ force: true });
     await cleanAllTables(dataSource);
+    throttlerStorage.onApplicationShutdown();
     throttlerStorage.storage.clear();
     accessToken = await registerAndLogin();
   });

@@ -84,7 +84,7 @@
   - ADV-2: o vídeo em `error` cai no ramo "fora de `draft`" e responde 202 com `status: "error"`, sem tocar storage nem fila. ADV-5: não há `ListParts`; `NoSuchUpload` do `CompleteMultipartUpload` segue para o `HeadObject`.
   - **Pendência para o SI-03.11:** como o `enqueue` acontece antes do commit, o worker pode pegar o job enquanto o vídeo ainda aparece como `draft`. Se apenas ignorar vídeo fora de `processing`, o job é concluído e removido e o vídeo fica preso em `processing`. O consumer precisa ler a linha com lock (espera o commit) ou tratar `draft` como tentativa a repetir.
   - **Risco não medido:** com o Redis fora, a documentação do BullMQ diz que o `add` espera a reconexão em vez de falhar; a requisição ficaria presa com o lock da linha e uma conexão do banco. A config atual (`bull.config.ts`) não define `enableOfflineQueue: false` para o produtor. **Tarefa separada, antes do fechamento:** avaliar essa opção no produtor (ainda não testada). Tratar junto com o timeout do cliente S3 (SI-03.9). **Resolvida a parte do Redis** (ver "Tarefa separada — Redis indisponível no produtor", no fim); o timeout do S3 continua pendente.
-  - Correção no E2E: `storage.clear()` do throttler deixava os timers ativos, e um timer órfão derrubava testes com `TypeError` quando a suíte passava de 60s; o spec agora cancela os timers antes de limpar. `test/auth.e2e-spec.ts` usa o mesmo padrão e não foi alterado. **Tarefa separada, antes do fechamento:** aplicar lá a mesma correção.
+  - Correção no E2E: `storage.clear()` do throttler deixava os timers ativos, e um timer órfão derrubava testes com `TypeError` quando a suíte passava de 60s; o spec agora cancela os timers antes de limpar. `test/auth.e2e-spec.ts` usa o mesmo padrão e não foi alterado. **Tarefa separada, antes do fechamento:** aplicar lá a mesma correção. **Resolvida** (ver "Tarefa separada — Timers do throttler nos E2E", no fim).
   - A primeira execução isolada do E2E estourou o timeout de 60s no `beforeAll` (nenhum teste rodou); a repetição, sem mudança, passou. Causa provável, não medida: cache frio do `ts-jest`.
   - `openapi.json` não foi regenerado (SI-03.16).
 
@@ -226,3 +226,10 @@
   - `mimeType` já respondia 400 (`IsIn`); `partNumbers`, `partNumber` e `sizeBytes` são numéricos.
   - Fases 01/02: nenhum caso encontrado, só por leitura do código (tokens viram hash SHA-256 e senhas, argon2) e por `isEmail` do `class-validator`, que recusou cinco variações com byte nulo. As rotas não foram testadas por HTTP.
 
+### Tarefa separada — Timers do throttler nos E2E (SI-03.8)
+- **Status:** completed
+- **Tests:** 45/45 em `auth.e2e-spec.ts` (45/45 antes da mudança) e 3/3 em `videos-storage-unavailable.e2e-spec.ts`; `npm run lint` e `tsc` sem erro. A suíte completa fica para o fechamento
+- **Observations:**
+  - Erro reproduzido isolado, com o `@nestjs/throttler` 6.5.0 instalado (TTL de 100ms): só `storage.clear()` deixa o timer, que lança `TypeError`; com `onApplicationShutdown()` antes, não. No auth E2E era um risco latente, sem falha observada: o timer leva 60s, a soma dos tempos dos testes foi de 13,6s (sem os hooks) e o `app.close()` de cada `describe` cancela os pendentes.
+  - Mesma solução dos E2E de vídeos. Em `videos-storage-unavailable.e2e-spec.ts`, o `clear()` do `beforeAll` não tinha timer a cancelar (nenhuma requisição antes); foi ajustado só por consistência.
+  - Fora do escopo: `.claude/rules/nestjs-testing.md` e `auth-jwt.md` ainda orientam usar só `storage.clear()`.

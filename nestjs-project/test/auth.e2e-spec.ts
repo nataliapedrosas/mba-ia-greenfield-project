@@ -27,6 +27,13 @@ function responseBody(response: Response): AuthResponseBody {
   return response.body as AuthResponseBody;
 }
 
+// Clearing the counters alone leaves their expiry timers running, and one
+// that fires without its counter throws in the middle of another test.
+function resetThrottler(throttlerStorage: ThrottlerStorageService): void {
+  throttlerStorage.onApplicationShutdown();
+  throttlerStorage.storage.clear();
+}
+
 describe('Auth (e2e)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
@@ -66,7 +73,7 @@ describe('Auth (e2e)', () => {
 
   beforeEach(async () => {
     await cleanAllTables(dataSource);
-    throttlerStorage.storage.clear();
+    resetThrottler(throttlerStorage);
   });
 
   async function captureConfirmationToken(
@@ -715,7 +722,7 @@ describe('Rate Limiting (e2e)', () => {
 
   beforeEach(async () => {
     await cleanAllTables(dataSource);
-    throttlerStorage.storage.clear();
+    resetThrottler(throttlerStorage);
   });
 
   it('returns 429 on the 11th request to an auth endpoint within the ttl window', async () => {
