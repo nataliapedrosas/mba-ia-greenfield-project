@@ -15,28 +15,27 @@ description: 'DTO conventions for input validation and data transfer'
 
 DTOs are the source of request/response schemas in the exported `openapi.json`. Field-level documentation is the DTO's responsibility — controllers document operations (status codes, summaries), not schemas.
 
-### Default: rely on the Swagger CLI plugin (request DTOs)
+### Request DTOs: explicit `@ApiProperty` (exception to the Swagger CLI plugin)
 
-The project runs the `@nestjs/swagger` CLI plugin, configured in `nestjs-project/nest-cli.json` with `classValidatorShim: true` and `introspectComments: true`. For a request DTO that already carries `class-validator` decorators (`@IsEmail`, `@IsString`, `@MinLength`, `@MaxLength`, `@IsOptional`, `@Type`, …), the plugin auto-generates `@ApiProperty` from those decorators and from the TypeScript type of the field. Do **not** add `@ApiProperty` manually in this case:
+The `@nestjs/swagger` CLI plugin is configured in `nestjs-project/nest-cli.json` (`classValidatorShim: true`, `introspectComments: true`), but `npm run openapi:export` runs with `ts-node`, which does not apply it. A request DTO that relies on the plugin is therefore exported with `properties: {}` in `openapi.json`.
 
-- It is redundant — the plugin already emits the same metadata.
-- It drifts from the validation rule. `@ApiProperty({ minLength: 8 })` on a field with `@MinLength(8)` becomes a lie the day someone changes the validator to `@MinLength(12)` and forgets the swagger annotation.
-
-For `description` and `example`, write a JSDoc comment above the field — `introspectComments: true` picks it up:
+Every new request DTO must annotate each field with `@ApiProperty`, next to its `class-validator` decorators, including `description` and `example` (JSDoc comments do not reach the export either). The annotation can drift from the validation rule, so take limits and allowed values from the same constants as the validators:
 
 ```typescript
-export class LoginDto {
-  /** User's registered email. */
-  @IsEmail()
-  email: string;
-}
+@ApiProperty({ minLength: 1, maxLength: VIDEO_TITLE_MAX_LENGTH, example: 'My first video' })
+@IsString()
+@IsNotEmpty()
+@MaxLength(VIDEO_TITLE_MAX_LENGTH)
+title: string;
 ```
 
-Canonical request DTO: `nestjs-project/src/auth/dto/register.dto.ts` (purely `class-validator`, zero `@ApiProperty`).
+Canonical request DTO: `nestjs-project/src/videos/dto/create-video.dto.ts`.
 
-### When `@ApiProperty` is required
+The request DTOs in `nestjs-project/src/auth/dto/` are not annotated yet and are still exported with empty bodies. This is an open pending item, not a pattern to copy.
 
-Annotate fields explicitly when the plugin cannot infer them:
+### Other cases that require `@ApiProperty`
+
+These also need it, with or without the plugin:
 
 - **Response DTOs** — shapes that are not validated input have no `class-validator` decorators, so the plugin has nothing to introspect. Every field needs `@ApiProperty`. Canonical example: `nestjs-project/src/common/openapi/api-error-envelope.dto.ts`.
 - **Polymorphic / union types** (e.g., `string | string[]`, `oneOf`) — the plugin does not infer unions. Use `@ApiProperty({ oneOf: [...] })`.

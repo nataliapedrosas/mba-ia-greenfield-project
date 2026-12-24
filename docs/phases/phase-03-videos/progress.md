@@ -184,7 +184,7 @@
 - **Tests:** 19/19 em swagger.e2e-spec.ts (13 novos) e 1/1 em videos-flow.e2e-spec.ts (novo; API e `WorkerModule` no próprio teste, com Postgres, Redis, MinIO e ffmpeg reais); suíte completa 407/407 em 39 suítes (npm test, somado de 5 partes por pasta, conferidas com `jest --listTests`) e 209/209 (npm run test:e2e); lint e tsc sem erro
 - **Observations:**
   - Decisão do usuário: o `openapi:export` usa `ts-node`, que não aplica o plugin do Swagger, e os corpos de requisição saíam vazios. Os DTOs de requisição de vídeo ganharam `@ApiProperty` explícito. Isso diverge de `.claude/rules/nestjs-dtos.md`, que manda confiar no plugin.
-  - **Tarefa separada:** os DTOs de requisição das Fases 01/02 continuam com `properties: {}` no `openapi.json`. Corrigir o export (ou anotar os DTOs) e ajustar a rule.
+  - **Tarefa separada:** os DTOs de requisição das Fases 01/02 continuam com `properties: {}` no `openapi.json`. Corrigir o export (ou anotar os DTOs) e ajustar a rule. A rule foi ajustada (ver "Tarefa separada — Rules alinhadas ao código", no fim); os DTOs das Fases 01/02 continuam pendentes.
   - As rotas e os schemas das Fases 01 e 02 não mudaram no `openapi.json` (diff só com inserções).
   - Além do previsto no plano: as descrições das respostas de erro de vídeo citam o código do Error Catalog.
   - No `README.md`, as seções de setup, execução e testes do boilerplate foram substituídas. O passo a passo não foi executado em um clone limpo; RustFS e as configurações de lifecycle e CORS do S3 não foram testados.
@@ -232,4 +232,18 @@
 - **Observations:**
   - Erro reproduzido isolado, com o `@nestjs/throttler` 6.5.0 instalado (TTL de 100ms): só `storage.clear()` deixa o timer, que lança `TypeError`; com `onApplicationShutdown()` antes, não. No auth E2E era um risco latente, sem falha observada: o timer leva 60s, a soma dos tempos dos testes foi de 13,6s (sem os hooks) e o `app.close()` de cada `describe` cancela os pendentes.
   - Mesma solução dos E2E de vídeos. Em `videos-storage-unavailable.e2e-spec.ts`, o `clear()` do `beforeAll` não tinha timer a cancelar (nenhuma requisição antes); foi ajustado só por consistência.
-  - Fora do escopo: `.claude/rules/nestjs-testing.md` e `auth-jwt.md` ainda orientam usar só `storage.clear()`.
+  - Fora do escopo: `.claude/rules/nestjs-testing.md` e `auth-jwt.md` ainda orientam usar só `storage.clear()`. **Resolvida** (ver "Tarefa separada — Rules alinhadas ao código", no fim).
+
+### Tarefa separada — Rules alinhadas ao código (SI-03.8 e SI-03.16)
+- **Status:** completed
+- **Tests:** não se aplica (só documentação; nenhum teste, lint ou `tsc` executado)
+- **Observations:**
+  - `nestjs-dtos.md`: novos DTOs de requisição usam `@ApiProperty` explícito, porque o `openapi:export` (`ts-node`) não aplica o plugin do Swagger. Os de `src/auth/dto` continuam sem anotação (pendência do SI-03.16).
+  - `nestjs-testing.md` e `auth-jwt.md`: cancelar os timers do throttler com `onApplicationShutdown()` antes de `storage.clear()`.
+  - Nenhuma cópia das orientações antigas em `CLAUDE.md`, `AGENTS.md`, `.agents/`, `.codex/` ou `.claude/skills`.
+  - **Contradições encontradas e não corrigidas:**
+    - `videos.module.spec.ts` e `worker.module.spec.ts` abrem conexão com o banco, e `nestjs-project/CLAUDE.md` exige o sufixo `integration-spec` nesse caso.
+    - `nestjs-controllers.md` descreve só `@Public()` como exceção à autenticação; não menciona `@OptionalAuth()`.
+    - `nestjs-controllers.md` pede 201 em `POST`; as rotas de vídeo usam também 200 e 202.
+    - `nestjs-common-conventions.md` proíbe Promise sem `await`; `VideoQueueService.onModuleInit` faz isso de propósito.
+    - `nestjs-services.md` exige `throw` em todo `catch` de requisição; `abortUploadAfterFailure` só loga (o erro original é relançado por quem chama).
