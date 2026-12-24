@@ -33,17 +33,17 @@ const OPTIONAL_TOKEN = [{ 'access-token': [] }, {}];
 
 // The nine video routes of the plan, with every response they declare.
 const VIDEO_ROUTES: [string, string, string[], object[]][] = [
-  ['post', '/videos', ['201', '400', '401', '429'], REQUIRED_TOKEN],
+  ['post', '/videos', ['201', '400', '401', '429', '503'], REQUIRED_TOKEN],
   [
     'post',
     '/videos/{id}/upload/part-urls',
-    ['200', '400', '401', '404', '409', '410', '429'],
+    ['200', '400', '401', '404', '409', '410', '429', '503'],
     REQUIRED_TOKEN,
   ],
   [
     'get',
     '/videos/{id}/upload/parts',
-    ['200', '401', '404', '409', '410', '429'],
+    ['200', '401', '404', '409', '410', '429', '503'],
     REQUIRED_TOKEN,
   ],
   [
@@ -55,7 +55,7 @@ const VIDEO_ROUTES: [string, string, string[], object[]][] = [
   [
     'delete',
     '/videos/{id}/upload',
-    ['204', '401', '404', '409', '429'],
+    ['204', '401', '404', '409', '429', '503'],
     REQUIRED_TOKEN,
   ],
   [

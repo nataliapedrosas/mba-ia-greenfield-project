@@ -80,6 +80,12 @@ export class VideosController {
     description: 'Too many requests',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
+  @ApiResponse({
+    status: 503,
+    description:
+      'STORAGE_UNAVAILABLE: Storage unavailable, no video is created',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
   async startUpload(
     @CurrentUser() user: JwtPayload,
     @Body() dto: CreateVideoDto,
@@ -247,6 +253,12 @@ export class VideosController {
     description: 'Too many requests',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
+  @ApiResponse({
+    status: 503,
+    description:
+      'STORAGE_UNAVAILABLE: Storage unavailable, the video is unchanged',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
   async createPartUrls(
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
@@ -291,6 +303,12 @@ export class VideosController {
   @ApiResponse({
     status: 429,
     description: 'Too many requests',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 503,
+    description:
+      'STORAGE_UNAVAILABLE: Storage unavailable, the video is unchanged',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   async listUploadedParts(
@@ -350,7 +368,7 @@ export class VideosController {
   @ApiResponse({
     status: 503,
     description:
-      'VIDEO_QUEUE_UNAVAILABLE: Processing queue unavailable, the video is unchanged',
+      'STORAGE_UNAVAILABLE or VIDEO_QUEUE_UNAVAILABLE: Storage or processing queue unavailable, the video is unchanged',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   async completeUpload(
@@ -405,7 +423,7 @@ export class VideosController {
   @ApiResponse({
     status: 503,
     description:
-      'VIDEO_QUEUE_UNAVAILABLE: Processing queue unavailable, the video is unchanged',
+      'STORAGE_UNAVAILABLE or VIDEO_QUEUE_UNAVAILABLE: Storage or processing queue unavailable, the video is unchanged',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   async reprocess(
@@ -443,6 +461,12 @@ export class VideosController {
   @ApiResponse({
     status: 429,
     description: 'Too many requests',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 503,
+    description:
+      'STORAGE_UNAVAILABLE: Storage unavailable, the video is unchanged',
     schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
   })
   async cancelUpload(

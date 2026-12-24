@@ -201,6 +201,18 @@
   - Tempos medidos no E2E (`complete` / `reprocess`): nunca conectou 5139 / 5105 ms; conexão caiu 153 / 100 ms; Redis sem responder 5036 / 5025 ms.
   - Desvio: `enableOfflineQueue: false` fazia o `queue.close()` falhar com o Redis desconectado (o `QUIT` é rejeitado) e o processo não encerrava. O `VideoQueueService` encerra o client no `onModuleDestroy` antes do fechamento.
   - **Limitação conhecida:** se o Redis travar (ou a conexão cair) depois de receber o comando, ele ainda pode ser aplicado depois do 503. O worker ignora vídeo que não está em `processing`; há uma janela estreita, não testada, em que uma nova tentativa coincide com esse job antigo (mesmo `jobId`) e o vídeo fica preso em `processing`.
-  - O prazo cobre só a fila; as chamadas ao storage na mesma requisição continuam sem timeout (tarefa do cliente S3, SI-03.9).
+  - O prazo cobre só a fila; as chamadas ao storage na mesma requisição ficaram sem timeout nesta tarefa (resolvido depois, ver "Tarefa separada — Timeout do cliente S3").
   - `nestjs-worker` não reiniciado: o comportamento dele não mudou.
 
+### Tarefa separada — Timeout do cliente S3 (SI-03.9)
+- **Status:** completed (resolve a pendência registrada no SI-03.9 e citada nos SIs 03.11 e 03.12)
+- **Tests:** 310 unitários e de integração em `src/storage`, `src/common`, `src/test`, `src/videos` e `src/video-processing`; 215/215 E2E nos 8 arquivos (`npm run test:e2e` executado em lotes); lint e tsc sem erro. A suíte completa de unit e integração fica para o fechamento
+- **Observations:**
+  - Reproduzido antes da correção, com um storage que aceita a conexão e não responde: `upload/complete`, `DELETE` e `reprocess` ficavam pendentes com a linha bloqueada e uma sessão `idle in transaction`; no worker, o job seguia `active` sem falhar (o BullMQ renova o lock) e a fila parava.
+  - Solução: `connectionTimeout` de 3s e `socketTimeout` de 30s no cliente; prazo por operação com `abortSignal` (10s; 60s no envio da thumbnail; 120s no `completeMultipartUpload`, em um cliente próprio com uma só tentativa). O download não tem prazo total. Timeout, prazo, falha de conexão e 5xx viram 503 `STORAGE_UNAVAILABLE`, com o erro original no log. Plano, Swagger e `openapi.json` atualizados.
+  - Tempos medidos no E2E, com os prazos reduzidos a um décimo (conexão 500ms): storage mudo, 1,0s nas rotas de 10s e 12,1s no `complete`; porta fechada, de 0,13 a 0,25s. No worker, com inatividade de 1s: 20,8s (sem resposta) e 12,4s (parado no meio do corpo) até `PROCESSING_RETRIES_EXHAUSTED`.
+  - Desvio: anotação de tipo em `presign`. O `ts-node` (export do OpenAPI e worker em desenvolvimento) deixou de inferir os tipos de `getSignedUrl` depois da mudança, embora o `tsc` passasse.
+  - **Limitação conhecida:** em um S3 real, se o `complete` passar de 120s e o cliente repetir com a conclusão ainda em andamento, pode receber 410 `UPLOAD_EXPIRED` indevido (o vídeo continua `draft`, e uma chamada posterior se recupera pelo `HeadObject`). Não testado em S3 real.
+  - **Limitação conhecida:** os prazos não foram medidos com arquivo grande; são estimativas. Com o storage mudo, o `complete` segura o lock da linha e uma conexão do banco por até 120s.
+  - O `completeMultipartUpload` não é mais repetido pelo SDK: um 5xx passageiro chega ao cliente como 503.
+  - `nestjs-worker` não reiniciado: ele passa a usar os novos limites só depois de `docker compose restart nestjs-worker`.

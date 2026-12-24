@@ -6,6 +6,7 @@ import { ChannelsService } from '../channels/channels.service';
 import {
   InvalidUploadPartsException,
   InvalidVideoStatusException,
+  StorageUnavailableException,
   UploadExpiredException,
   UploadSizeMismatchException,
   VideoJobLockedException,
@@ -17,6 +18,7 @@ import storageConfig from '../config/storage.config';
 import {
   InvalidPartListError,
   MultipartUploadNotFoundError,
+  StorageUnavailableError,
 } from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
 import type { CreateVideoDto } from './dto/create-video.dto';
@@ -815,6 +817,83 @@ describe('VideosService', () => {
 
       expect(committed).toBe(false);
     });
+  });
+
+  describe('unavailable storage', () => {
+    const video = {
+      id: 'internal-uuid',
+      public_id: 'abcdefghijk',
+      upload_id: UPLOAD_ID,
+      declared_size_bytes: 1000,
+      failure_code: 'PROCESSING_RETRIES_EXHAUSTED',
+    } as Video;
+    let log: jest.SpyInstance;
+
+    const found = (status: VideoStatus) => {
+      repository.findOne.mockResolvedValue({ ...video, status });
+      manager.findOne.mockResolvedValue({ ...video, status });
+    };
+    const down = () =>
+      new StorageUnavailableError('HeadObject', new Error('ECONNREFUSED'));
+
+    beforeEach(() => {
+      committed = false;
+      log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    });
+
+    afterEach(() => log.mockRestore());
+
+    it.each([
+      [
+        'startUpload',
+        'createMultipartUpload',
+        VideoStatus.DRAFT,
+        () => service.startUpload('user-1', dto(1000)),
+      ],
+      [
+        'listUploadedParts',
+        'listParts',
+        VideoStatus.DRAFT,
+        () => service.listUploadedParts('user-1', 'abcdefghijk'),
+      ],
+      [
+        'completeUpload',
+        'completeMultipartUpload',
+        VideoStatus.DRAFT,
+        () =>
+          service.completeUpload('user-1', 'abcdefghijk', {
+            parts: [{ partNumber: 1, etag: 'etag' }],
+          }),
+      ],
+      [
+        'cancelUpload',
+        'abortMultipartUpload',
+        VideoStatus.DRAFT,
+        () => service.cancelUpload('user-1', 'abcdefghijk'),
+      ],
+      [
+        'reprocess',
+        'headObject',
+        VideoStatus.ERROR,
+        () => service.reprocess('user-1', 'abcdefghijk'),
+      ],
+    ] as const)(
+      'should answer STORAGE_UNAVAILABLE on %s, logging the cause',
+      async (_name, method, status, call) => {
+        found(status);
+        storageService[method].mockRejectedValueOnce(down());
+
+        await expect(call()).rejects.toBeInstanceOf(
+          StorageUnavailableException,
+        );
+
+        expect(committed).toBe(false);
+        expect(repository.save).not.toHaveBeenCalled();
+        expect(log).toHaveBeenCalledWith(
+          expect.stringContaining('ECONNREFUSED'),
+        );
+      },
+    );
   });
 
   describe('getVideo', () => {

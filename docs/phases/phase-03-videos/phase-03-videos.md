@@ -563,6 +563,14 @@ Escopo: somente `nestjs-project/`. `next-frontend/` não é alterado nesta fase.
 
 Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default: { limit: 100, ttl: 60000 } })` na classe; o `@nestjs/throttler` conta o limite por rota e por IP. Toda rota pode responder 429. Rotas que exigem token respondem 401 sem token válido.
 
+**Revisão posterior aos SIs (503 com o storage indisponível):** o cliente S3 não tinha timeout. Com um storage que aceita a conexão e não responde, a requisição ficava pendente, em `upload/complete`, `DELETE` e `reprocess` com o lock da linha e uma conexão do banco, e o download do worker parava a fila. As rotas que chamam o storage (`POST /videos`, `part-urls`, `parts`, `upload/complete`, `DELETE` e `reprocess`) passam a responder 503 STORAGE_UNAVAILABLE em caso de timeout, prazo esgotado, falha de conexão ou 5xx do storage; os demais erros não mudam, e o erro original vai para o log. Limites:
+- Conexão: 3s. Inatividade do socket: 30s. Até 3 tentativas do SDK.
+- Prazo total por chamada, incluindo as tentativas: 10s (criação, listagem, `HeadObject`, exclusão e abort) e 60s (envio da thumbnail).
+- `CompleteMultipartUpload`: prazo de 120s, inatividade de 120s e **uma só tentativa**, em um cliente S3 próprio, porque o storage pode levar minutos para montar um objeto grande e uma repetição concorreria com a conclusão em andamento.
+- Download do original no worker: sem prazo total, só inatividade, para não interromper um download lento que avança.
+
+No worker, a falha é transitória (retry e, esgotadas as tentativas, `PROCESSING_RETRIES_EXHAUSTED`). As URLs pré-assinadas são geradas localmente, então os `GET` de vídeo, `stream` e `download` não mudam.
+
 #### POST /videos (SI-03.6)
 
 **Request body:**
@@ -575,6 +583,7 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 **Error responses:**
 - 400 VALIDATION_ERROR: corpo inválido ou com campo desconhecido
 - 401: sem token válido
+- 503 STORAGE_UNAVAILABLE: o storage não respondeu na abertura do multipart (nenhum vídeo é criado)
 
 ---
 
@@ -589,6 +598,7 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 - 404 VIDEO_NOT_FOUND: inexistente ou de outro dono
 - 409 INVALID_VIDEO_STATUS: status diferente de `draft`
 - 410 UPLOAD_EXPIRED: `ListParts` não encontra o multipart
+- 503 STORAGE_UNAVAILABLE: o `ListParts` não respondeu (o vídeo não muda)
 
 ---
 
@@ -596,7 +606,7 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 
 **Response 200:** `{ parts: [{ partNumber, etag, size }] }` — ordem crescente de `partNumber`, sem paginação
 
-**Error responses:** 404, 409 e 410, como em `part-urls`
+**Error responses:** 404, 409, 410 e 503 STORAGE_UNAVAILABLE, como em `part-urls`
 
 ---
 
@@ -614,6 +624,8 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 5. `HeadObject` — tamanho diferente do declarado ou acima de 10000000000 responde 422 UPLOAD_SIZE_MISMATCH (apaga o objeto, vídeo vai a `error`, nada é enfileirado)
 6. Enfileiramento — 202; fila indisponível responde 503 VIDEO_QUEUE_UNAVAILABLE (rollback, vídeo continua `draft`)
 
+Nos passos 3 a 5, storage indisponível responde 503 STORAGE_UNAVAILABLE (rollback, vídeo continua `draft`, linha liberada). Se o storage concluir o multipart sem que a resposta chegue, repetir a chamada recupera pelo `HeadObject` (passo 3).
+
 **Revisão após o SI-03.12 (503 na conclusão):** com o Redis indisponível, o `add` do BullMQ esperava a reconexão sem limite e a requisição mantinha o lock da linha e uma conexão do banco. O produtor passou a usar `enableOfflineQueue: false` e um prazo de 5s para os comandos de fila de cada requisição; a conexão do Worker não mudou. Como o multipart já foi concluído no storage, até a nova conclusão dar certo `part-urls` e `parts` respondem 410 UPLOAD_EXPIRED; repetir a conclusão recupera pelo `HeadObject` (passo 3).
 
 ---
@@ -625,6 +637,7 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 **Error responses:**
 - 404 VIDEO_NOT_FOUND
 - 409 INVALID_VIDEO_STATUS: status diferente de `draft`
+- 503 STORAGE_UNAVAILABLE: o abort ou a exclusão do objeto não responderam (o vídeo continua `draft`; repetir conclui a limpeza)
 
 ---
 
@@ -638,6 +651,7 @@ Em todas as rotas `{id}` é o `public_id`. O controller tem `@Throttle({ default
 - 422 VIDEO_NOT_REPROCESSABLE: `failure_code` permanente
 - 422 VIDEO_NOT_REPROCESSABLE: objeto ausente no storage
 - 409 VIDEO_JOB_LOCKED: job anterior ainda travado pelo worker (o vídeo permanece em `error`)
+- 503 STORAGE_UNAVAILABLE: o `HeadObject` não respondeu (o vídeo permanece em `error`; vem antes das checagens do objeto e do job)
 - 503 VIDEO_QUEUE_UNAVAILABLE: falha de conexão com o Redis ou prazo esgotado (o vídeo permanece em `error`, com o mesmo `failure_code`)
 
 **Revisão após o SI-03.12 (503 no reprocessamento):** mesmo motivo da conclusão do upload. `getJob`, `remove` e `add` dividem um único prazo de 5s. Falha de conexão no `remove()` passa a responder 503; o 409 VIDEO_JOB_LOCKED continua para as demais falhas do `remove()`.
@@ -713,6 +727,7 @@ Formato herdado da Fase 02: `{ statusCode, error, message }`. Todas as exceçõe
 | VIDEO_NOT_REPROCESSABLE | 422 | VideoNotReprocessableException | Video cannot be reprocessed | Falha permanente ou objeto ausente |
 | VIDEO_JOB_LOCKED | 409 | VideoJobLockedException | Processing job is still locked, try again later | `job.remove()` falha no `reprocess`, exceto por conexão ou prazo |
 | VIDEO_QUEUE_UNAVAILABLE | 503 | VideoQueueUnavailableException | Video processing is temporarily unavailable, try again later | Redis indisponível ou prazo de 5s esgotado em `upload/complete` e `reprocess` _(revisão após o SI-03.12, ver API Contracts)_ |
+| STORAGE_UNAVAILABLE | 503 | StorageUnavailableException | Storage is temporarily unavailable, try again later | Timeout, prazo esgotado, falha de conexão ou 5xx do storage em `POST /videos`, `part-urls`, `parts`, `upload/complete`, `DELETE` e `reprocess` _(revisão posterior aos SIs, ver API Contracts)_ |
 
 **Catálogo de `failure_code`** (valor persistido no vídeo, não é resposta de erro por si só):
 

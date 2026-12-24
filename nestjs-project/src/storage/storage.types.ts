@@ -1,3 +1,12 @@
+/** See `DEFAULT_STORAGE_TIMEOUTS`. */
+export interface StorageTimeouts {
+  connectionMs: number;
+  inactivityMs: number;
+  operationMs: number;
+  completeMs: number;
+  uploadMs: number;
+}
+
 export interface ObjectLocation {
   bucket: string;
   key: string;

@@ -8,6 +8,7 @@ import storageConfig from '../config/storage.config';
 import {
   InvalidUploadPartsException,
   InvalidVideoStatusException,
+  StorageUnavailableException,
   UploadExpiredException,
   UploadSizeMismatchException,
   VideoJobLockedException,
@@ -18,6 +19,7 @@ import {
 import {
   InvalidPartListError,
   MultipartUploadNotFoundError,
+  StorageUnavailableError,
 } from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
 import type { ObjectLocation, UploadedPart } from '../storage/storage.types';
@@ -92,9 +94,8 @@ export class VideosService {
       bucket: this.storage.bucketOriginals,
       key: videoSourceKey(videoId),
     };
-    const uploadId = await this.storageService.createMultipartUpload(
-      location,
-      dto.mimeType,
+    const uploadId = await this.runStorageOperation(() =>
+      this.storageService.createMultipartUpload(location, dto.mimeType),
     );
 
     let video: Video;
@@ -242,7 +243,9 @@ export class VideosService {
         );
 
         if (size !== video.declared_size_bytes || size > VIDEO_MAX_SIZE_BYTES) {
-          await this.storageService.deleteObject(location);
+          await this.runStorageOperation(() =>
+            this.storageService.deleteObject(location),
+          );
           await manager.update(Video, video.id, {
             status: VideoStatus.ERROR,
             failure_code: new UploadSizeMismatchException().errorCode,
@@ -288,7 +291,9 @@ export class VideosService {
       };
       await this.abortIfOpen(location, video.upload_id);
       // The multipart may have been completed already, leaving the object.
-      await this.storageService.deleteObject(location);
+      await this.runStorageOperation(() =>
+        this.storageService.deleteObject(location),
+      );
       await manager.delete(Video, video.id);
     });
   }
@@ -315,10 +320,9 @@ export class VideosService {
       if (PERMANENT_FAILURE_CODES.has(video.failure_code ?? '')) {
         throw new VideoNotReprocessableException();
       }
-      const object = await this.storageService.headObject({
-        bucket: this.storage.bucketOriginals,
-        key: videoSourceKey(video.id),
-      });
+      const object = await this.runStorageOperation(() =>
+        this.storageService.headObject(this.sourceLocation(video.id)),
+      );
       if (!object) throw new VideoNotReprocessableException();
 
       await manager.update(Video, video.id, {
@@ -415,6 +419,24 @@ export class VideosService {
   }
 
   /**
+   * Turns an unavailable storage into a domain exception, logging the original
+   * error. Inside a transaction, the rollback then releases the row.
+   */
+  private async runStorageOperation<T>(
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof StorageUnavailableError) {
+        this.logger.error(error.message);
+        throw new StorageUnavailableException();
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Turns the queue errors into domain exceptions, logging the original one.
    * Thrown inside the transaction, so the rollback releases the row.
    */
@@ -442,7 +464,9 @@ export class VideosService {
     uploadId: string,
   ): Promise<void> {
     try {
-      await this.storageService.abortMultipartUpload(location, uploadId);
+      await this.runStorageOperation(() =>
+        this.storageService.abortMultipartUpload(location, uploadId),
+      );
     } catch (error) {
       if (!(error instanceof MultipartUploadNotFoundError)) throw error;
     }
@@ -461,10 +485,8 @@ export class VideosService {
   ): Promise<number> {
     let multipartGone = false;
     try {
-      await this.storageService.completeMultipartUpload(
-        location,
-        uploadId,
-        parts,
+      await this.runStorageOperation(() =>
+        this.storageService.completeMultipartUpload(location, uploadId, parts),
       );
     } catch (error) {
       if (error instanceof InvalidPartListError) {
@@ -474,7 +496,9 @@ export class VideosService {
       multipartGone = true;
     }
 
-    const object = await this.storageService.headObject(location);
+    const object = await this.runStorageOperation(() =>
+      this.storageService.headObject(location),
+    );
     if (object) return object.size;
     if (multipartGone) throw new UploadExpiredException();
     throw new Error(`Object ${location.key} missing after completion`);
@@ -502,9 +526,8 @@ export class VideosService {
       key: videoSourceKey(video.id),
     };
     try {
-      const parts = await this.storageService.listParts(
-        location,
-        video.upload_id,
+      const parts = await this.runStorageOperation(() =>
+        this.storageService.listParts(location, video.upload_id),
       );
       return { video, location, parts };
     } catch (error) {

@@ -1,3 +1,5 @@
+import { describeStorageFailure } from './storage-failure.util';
+
 export abstract class StorageError extends Error {
   constructor(message: string, cause: unknown) {
     super(message, { cause });
@@ -19,5 +21,15 @@ export class InvalidPartListError extends StorageError {
     cause: unknown,
   ) {
     super(`Part list refused by the storage: ${reason}`, cause);
+  }
+}
+
+/** The storage timed out, could not be reached or failed with a 5xx. */
+export class StorageUnavailableError extends StorageError {
+  constructor(operation: string, cause: unknown) {
+    super(
+      `Storage unavailable during ${operation}: ${describeStorageFailure(cause)}`,
+      cause,
+    );
   }
 }

@@ -112,3 +112,13 @@ export class VideoQueueUnavailableException extends DomainException {
     );
   }
 }
+
+export class StorageUnavailableException extends DomainException {
+  constructor() {
+    super(
+      'STORAGE_UNAVAILABLE',
+      503,
+      'Storage is temporarily unavailable, try again later',
+    );
+  }
+}

@@ -494,6 +494,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "STORAGE_UNAVAILABLE: Storage unavailable, no video is created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -813,6 +823,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "STORAGE_UNAVAILABLE: Storage unavailable, the video is unchanged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -895,6 +915,16 @@
           },
           "429": {
             "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "STORAGE_UNAVAILABLE: Storage unavailable, the video is unchanged",
             "content": {
               "application/json": {
                 "schema": {
@@ -1013,7 +1043,7 @@
             }
           },
           "503": {
-            "description": "VIDEO_QUEUE_UNAVAILABLE: Processing queue unavailable, the video is unchanged",
+            "description": "STORAGE_UNAVAILABLE or VIDEO_QUEUE_UNAVAILABLE: Storage or processing queue unavailable, the video is unchanged",
             "content": {
               "application/json": {
                 "schema": {
@@ -1112,7 +1142,7 @@
             }
           },
           "503": {
-            "description": "VIDEO_QUEUE_UNAVAILABLE: Processing queue unavailable, the video is unchanged",
+            "description": "STORAGE_UNAVAILABLE or VIDEO_QUEUE_UNAVAILABLE: Storage or processing queue unavailable, the video is unchanged",
             "content": {
               "application/json": {
                 "schema": {
@@ -1185,6 +1215,16 @@
           },
           "429": {
             "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "STORAGE_UNAVAILABLE: Storage unavailable, the video is unchanged",
             "content": {
               "application/json": {
                 "schema": {
