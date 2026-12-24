@@ -266,3 +266,12 @@
   - `software-arch.mermaid`: tecnologia da fila e relações com o storage; a do frontend está marcada como planejada, porque ainda não há tela de vídeo.
   - Conteúdo conferido por leitura do código; os comandos documentados não foram executados.
   - Ajuste após revisão: na raiz e no diagrama, o que é planejado (interface de vídeo, comentários, likes e demais fases futuras, conforme `docs/project-plan.md`) ficou separado do que existe; `npm test` descrito como unitários e de integração.
+
+### Tarefa separada — README da Fase 03 e `MAIL_FROM` no `.env.example`
+- **Status:** completed
+- **Tests:** não se aplica (documentação e `.env.example`; nenhum teste, lint ou `tsc` executado). `docker compose --env-file .env.example config --quiet` sem erro
+- **Observations:**
+  - `README.md` da raiz: arquitetura, como rodar o backend, funcionalidades da Fase 03, estrutura, fases, stack e a seção "Ferramentas de IA". O histórico Codex/Claude Code foi informado pelo usuário.
+  - `nestjs-project/.env.example`: `MAIL_FROM` inteiro entre aspas simples, com o mesmo conteúdo; antes a linha quebrava a leitura do arquivo pelo Docker Compose.
+  - Conteúdo conferido por leitura do código; o passo a passo do README não foi executado.
+  - Ajustes posteriores no `README.md`: instruções de `next-frontend/.env.local` no lugar do `.env.example` inexistente, `whiteboard.svg`, link do Figma "sem padrão" e nome da raiz na árvore.
