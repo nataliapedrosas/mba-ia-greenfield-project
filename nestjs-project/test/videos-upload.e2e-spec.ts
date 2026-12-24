@@ -207,6 +207,55 @@ describe('Video upload (e2e)', () => {
     expect(await videoRepository.count()).toBe(0);
   });
 
+  it('should return 400 for a title with a null byte, without touching storage or database', async () => {
+    const createUpload = jest.spyOn(
+      app.get(StorageService),
+      'createMultipartUpload',
+    );
+    const abortUpload = jest.spyOn(
+      app.get(StorageService),
+      'abortMultipartUpload',
+    );
+
+    const res = await post({ ...validBody, title: 'My\u0000video' });
+
+    expect({
+      status: res.status,
+      multipartCreated: createUpload.mock.calls.length,
+      multipartAborted: abortUpload.mock.calls.length,
+      videos: await videoRepository.count(),
+    }).toEqual({
+      status: 400,
+      multipartCreated: 0,
+      multipartAborted: 0,
+      videos: 0,
+    });
+    expect(res.body).toEqual({
+      statusCode: 400,
+      error: 'VALIDATION_ERROR',
+      message: ['title must not contain null bytes'],
+    });
+  });
+
+  it('should return 400 for a mimeType with a null byte', async () => {
+    const res = await post({ ...validBody, mimeType: 'video/mp4\u0000' });
+
+    expect(res.status).toBe(400);
+    expect((res.body as StartUploadBody).error).toBe('VALIDATION_ERROR');
+    expect(await videoRepository.count()).toBe(0);
+  });
+
+  it('should keep accents, emojis and other alphabets in the title', async () => {
+    const title = 'Ação é 🎬👩‍💻 Видео 動画 فيديو';
+
+    const res = await post({ ...validBody, title }).expect(201);
+
+    const body = res.body as StartUploadBody;
+    expect(body.title).toBe(title);
+    const video = await videoRepository.findOneByOrFail({ public_id: body.id });
+    expect(video.title).toBe(title);
+  });
+
   it('should return 400 when a required field is missing', async () => {
     await post({ title: 'No size', mimeType: 'video/mp4' }).expect(400);
     expect(await videoRepository.count()).toBe(0);
@@ -553,6 +602,32 @@ describe('Video upload (e2e)', () => {
       expect(await jobCount()).toBe(0);
       await complete(id, body).expect(202);
     });
+
+    it.each([
+      ['only a null byte', '\u0000'],
+      ['a null byte inside', '"ab\u0000c"'],
+    ])(
+      'should return 400 for an etag with %s, without calling the storage',
+      async (_name, etag) => {
+        const started = await post(validBody).expect(201);
+        const id = (started.body as StartUploadBody).id!;
+        const completeInStorage = jest.spyOn(
+          app.get(StorageService),
+          'completeMultipartUpload',
+        );
+
+        const res = await complete(id, { parts: [{ partNumber: 1, etag }] });
+
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          statusCode: 400,
+          error: 'VALIDATION_ERROR',
+          message: ['parts.0.etag must not contain null bytes'],
+        });
+        expect(completeInStorage).not.toHaveBeenCalled();
+        expect((await findVideo(id)).status).toBe(VideoStatus.DRAFT);
+      },
+    );
 
     it('should return 422 on size mismatch, delete the object and set error; a repeat returns 202 error (ADV-2)', async () => {
       const { id, body } = await uploadDraft(content.length + 1);

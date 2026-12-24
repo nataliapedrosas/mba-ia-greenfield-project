@@ -687,11 +687,13 @@ Nos passos 3 a 5, storage indisponível responde 503 STORAGE_UNAVAILABLE (rollba
 
 | Field | Rule |
 |-------|------|
-| title | string; `trim` antes de validar; não vazio; máximo 100 caracteres |
+| title | string; `trim` antes de validar; não vazio; máximo 100 caracteres; sem byte nulo _(revisão posterior aos SIs, ver nota abaixo)_ |
 | mimeType | `video/mp4` ou `video/webm` |
 | sizeBytes | inteiro; mínimo 1; máximo 10000000000 |
 | partNumbers | array de 1 a 96 inteiros de 1 a 96, sem repetição |
-| parts | array de 1 a 96 objetos; `partNumber` de 1 a 96 sem repetição; `etag` não vazio |
+| parts | array de 1 a 96 objetos; `partNumber` de 1 a 96 sem repetição; `etag` não vazio e sem byte nulo _(revisão posterior aos SIs, ver nota abaixo)_ |
+
+**Revisão posterior aos SIs (byte nulo no corpo):** um byte nulo (U+0000) em `title` ou em `parts[].etag` respondia 500: o PostgreSQL não o aceita em texto e o storage recusa o XML que o contém. O DTO passa a rejeitá-lo com 400 VALIDATION_ERROR, antes de tocar no banco ou no storage, sem removê-lo do valor. Os demais caracteres do `title` continuam aceitos.
 
 ---
 

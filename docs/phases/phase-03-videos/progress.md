@@ -165,7 +165,7 @@
   - `nestjs-worker` não reiniciado: `videos.constants.ts` só ganhou uma constante que o worker não usa.
   - `openapi.json` não foi regenerado (SI-03.16).
   - Correção antes do commit: ID com byte nulo (`%00`) respondia 500 nas seis rotas de vídeo com `{id}` (o PostgreSQL recusa o byte em texto). Agora responde o 404 `VIDEO_NOT_FOUND` de ID inexistente; as duas consultas por `public_id` passaram a usar `VideosService.findByPublicId`, sem mudança de contrato. 7 testes E2E novos (2 em `videos-playback`, 5 em `videos-upload`, agora 92/92). Depois da correção foram repetidos `src/videos` (116/116), o E2E completo, o lint e o tsc; o restante do `npm test` não (os 379 são de antes dela). O SI-03.15 deve usar o mesmo método em `stream` e `download`.
-  - **Risco não testado:** `title` com byte nulo em `POST /videos` provavelmente também responde 500; o DTO não o recusa.
+  - **Risco não testado:** `title` com byte nulo em `POST /videos` provavelmente também responde 500; o DTO não o recusa. **Resolvido** (ver "Tarefa separada — Byte nulo no corpo das rotas de vídeo", no fim).
 
 ### SI-03.15 — Streaming e Download
 - **Status:** completed
@@ -216,3 +216,13 @@
   - **Limitação conhecida:** os prazos não foram medidos com arquivo grande; são estimativas. Com o storage mudo, o `complete` segura o lock da linha e uma conexão do banco por até 120s.
   - O `completeMultipartUpload` não é mais repetido pelo SDK: um 5xx passageiro chega ao cliente como 503.
   - `nestjs-worker` não reiniciado: ele passa a usar os novos limites só depois de `docker compose restart nestjs-worker`.
+
+### Tarefa separada — Byte nulo no corpo das rotas de vídeo (SI-03.14)
+- **Status:** completed
+- **Tests:** 133 unitários e 36 de integração em `src/videos`; 97/97 em `videos-upload.e2e-spec.ts` (5 novos); 70/70 em `videos-playback` e `swagger`; 7/7 em `videos-queue-unavailable`, `videos-storage-unavailable` e `videos-flow`; `npm run lint` e `tsc` sem erro. A suíte completa fica para o fechamento
+- **Observations:**
+  - Reproduzido antes da correção: `title` em `POST /videos` respondia 500 (o PostgreSQL recusa o byte), depois de abrir e abortar o multipart, sem criar o vídeo. `parts[].etag` em `upload/complete` também respondia 500 (o storage devolve `MalformedXML`).
+  - Solução: `@NotContains('\0')` nos dois campos; 400 `VALIDATION_ERROR` antes de banco e storage. Contrato e `openapi.json` sem mudança. A regra foi acrescentada depois à tabela "Validation Rules — Video DTOs" do plano, como revisão posterior aos SIs.
+  - `mimeType` já respondia 400 (`IsIn`); `partNumbers`, `partNumber` e `sizeBytes` são numéricos.
+  - Fases 01/02: nenhum caso encontrado, só por leitura do código (tokens viram hash SHA-256 e senhas, argon2) e por `isEmail` do `class-validator`, que recusou cinco variações com byte nulo. As rotas não foram testadas por HTTP.
+

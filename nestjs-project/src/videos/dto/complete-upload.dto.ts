@@ -11,6 +11,7 @@ import {
   IsString,
   Max,
   Min,
+  NotContains,
   ValidateNested,
 } from 'class-validator';
 import { UPLOAD_MAX_PART_NUMBER } from '../videos.constants';
@@ -35,6 +36,8 @@ export class CompletedPartDto {
   })
   @IsString()
   @IsNotEmpty()
+  // It goes into the XML sent to the storage, which cannot carry this character.
+  @NotContains('\0', { message: '$property must not contain null bytes' })
   etag: string;
 }
 

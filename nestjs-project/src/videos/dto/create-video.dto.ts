@@ -8,6 +8,7 @@ import {
   Max,
   MaxLength,
   Min,
+  NotContains,
 } from 'class-validator';
 import {
   VIDEO_MAX_SIZE_BYTES,
@@ -28,6 +29,8 @@ export class CreateVideoDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(VIDEO_TITLE_MAX_LENGTH)
+  // PostgreSQL does not store this character in text.
+  @NotContains('\0', { message: '$property must not contain null bytes' })
   title: string;
 
   @ApiProperty({
